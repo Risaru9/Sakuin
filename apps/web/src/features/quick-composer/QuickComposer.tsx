@@ -2,12 +2,14 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Form
 import { Link } from "react-router-dom";
 import { ArrowLeftRight, CalendarDays, ChevronDown, RefreshCw, Settings2 } from "lucide-react";
 import {
+  BottomSheet,
   CategoryBadge,
   SakuMascot,
   SakuSnackHost,
   StickerChip
 } from "../../components/saku";
 import { cn } from "../../lib/cn";
+import { DateChoiceChips } from "../transactions/TransactionFieldPickers";
 import { describeDateKey, formatAmount, formatSignedAmount } from "./composer-logic";
 import { subscribeComposerFocus, takeComposerFocusRequest } from "./composer-bridge";
 import { ComposerDetailSheet } from "./ComposerDetailSheet";
@@ -29,6 +31,7 @@ type QuickComposerProps = {
 export function QuickComposer({ className }: QuickComposerProps) {
   const composer = useQuickComposer();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [dateSheetOpen, setDateSheetOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
   const [savedQuickCategoryIds, setSavedQuickCategoryIds] = useState<string[]>(() => getQuickCategoryIds());
   const inputRef = useRef<HTMLInputElement>(null);
@@ -201,16 +204,25 @@ export function QuickComposer({ className }: QuickComposerProps) {
           className="-mx-1 flex gap-2 overflow-x-auto px-1 pt-1 pb-1.5 pr-14 [scrollbar-width:none] motion-safe:animate-saku-rise lg:pr-1 [&::-webkit-scrollbar]:hidden"
           role="group"
         >
-          <span
-            className={cn(
-              "saku-line-thin inline-flex min-h-11 shrink-0 items-center rounded-full bg-saku-paper px-3 font-saku-head text-[15px] font-semibold shadow-saku-xs",
-              guess.type === "INCOME" ? "text-saku-income" : "text-saku-ink"
-            )}
-          >
-            {guess.isMultiple
-              ? `${guess.drafts.length} transaksi · ${formatAmount(guess.totalAmount)}`
-              : formatSignedAmount(guess.totalAmount, guess.type)}
-          </span>
+          {guess.isMultiple ? (
+            <StickerChip
+              aria-label={`Rincian ${guess.drafts.length} transaksi`}
+              onClick={() => setSheetOpen(true)}
+              tone="highlight"
+              trailing={<ChevronDown aria-hidden="true" className="size-3.5" strokeWidth={2.6} />}
+            >
+              {`${guess.drafts.length} transaksi · ${formatAmount(guess.totalAmount)}`}
+            </StickerChip>
+          ) : (
+            <span
+              className={cn(
+                "saku-line-thin inline-flex min-h-11 shrink-0 items-center rounded-full bg-saku-paper px-3 font-saku-head text-[15px] font-semibold shadow-saku-xs",
+                guess.type === "INCOME" ? "text-saku-income" : "text-saku-ink"
+              )}
+            >
+              {formatSignedAmount(guess.totalAmount, guess.type)}
+            </span>
+          )}
 
           {guess.category ? (
             <StickerChip
@@ -233,8 +245,10 @@ export function QuickComposer({ className }: QuickComposerProps) {
           ) : null}
 
           <StickerChip
+            aria-label={`Tanggal ${describeDateKey(guess.dateKey, composer.todayKey)}, ketuk untuk mengganti`}
             leading={<CalendarDays aria-hidden="true" className="size-4" />}
-            onClick={() => setSheetOpen(true)}
+            onClick={() => setDateSheetOpen(true)}
+            trailing={<ChevronDown aria-hidden="true" className="size-3.5" strokeWidth={2.6} />}
           >
             {describeDateKey(guess.dateKey, composer.todayKey)}
           </StickerChip>
@@ -289,15 +303,32 @@ export function QuickComposer({ className }: QuickComposerProps) {
       </form>
 
       {guess ? (
-        <ComposerDetailSheet
-          categories={composer.categories}
-          guess={guess}
-          onChange={composer.updateOverrides}
-          onClose={() => setSheetOpen(false)}
-          onSave={saveFromSheet}
-          open={sheetOpen}
-          todayKey={composer.todayKey}
-        />
+        <>
+          <ComposerDetailSheet
+            categories={composer.categories}
+            guess={guess}
+            onChange={composer.updateOverrides}
+            onClose={() => setSheetOpen(false)}
+            onSave={saveFromSheet}
+            open={sheetOpen}
+            todayKey={composer.todayKey}
+          />
+          <BottomSheet
+            onClose={() => setDateSheetOpen(false)}
+            open={dateSheetOpen}
+            subtitle="Ketuk tanggal untuk langsung mengganti"
+            title="Pilih tanggal"
+          >
+            <DateChoiceChips
+              onChange={(dateKey) => {
+                composer.updateOverrides({ dateKey });
+                setDateSheetOpen(false);
+              }}
+              todayKey={composer.todayKey}
+              value={guess.dateKey}
+            />
+          </BottomSheet>
+        </>
       ) : null}
 
       <QuickCategorySettingsSheet

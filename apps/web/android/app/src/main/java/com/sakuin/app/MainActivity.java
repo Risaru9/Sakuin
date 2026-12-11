@@ -6,6 +6,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
+import android.view.View;
 import android.os.Bundle;
 import android.os.Build;
 import android.os.Environment;
@@ -43,6 +44,8 @@ public class MainActivity extends BridgeActivity {
         
         WebView webView = getBridge().getWebView();
         if (webView != null) {
+            // Prevent Android 12+ stretch overscroll effect across all WebView menus.
+            webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
             webView.addJavascriptInterface(new Object() {
                 @JavascriptInterface
                 public void saveConfig(String token, String apiUrl) {

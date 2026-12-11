@@ -85,7 +85,7 @@ export function BottomSheet({
         aria-labelledby={titleId}
         aria-modal="true"
         className={cn(
-          "relative max-h-[92dvh] w-full max-w-lg overflow-y-auto rounded-t-saku-sheet border-[2.5px] border-b-0 border-saku-ink bg-saku-paper",
+          "relative max-h-[92dvh] w-full max-w-lg overflow-y-auto overscroll-none rounded-t-saku-sheet border-[2.5px] border-b-0 border-saku-ink bg-saku-paper",
           "px-5 pt-2.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] font-saku-body text-saku-ink",
           "focus:outline-none motion-safe:animate-saku-rise",
           className

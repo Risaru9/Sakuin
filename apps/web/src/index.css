@@ -16,12 +16,14 @@
 
 * {
   box-sizing: border-box;
+  overscroll-behavior: none;
   -webkit-tap-highlight-color: transparent;
 }
 
 html {
   min-height: 100%;
   background: var(--sakuin-bg);
+  overscroll-behavior: none;
   scroll-padding-bottom: var(--sakuin-mobile-content-bottom);
 }
 
@@ -30,7 +32,7 @@ body {
   margin: 0;
   background: var(--sakuin-bg);
   color: var(--sakuin-text);
-  overscroll-behavior-y: contain;
+  overscroll-behavior: none;
 }
 
 /* Resets live in the base layer so Tailwind utilities (font-black, text-sm, text-*) can override them. */

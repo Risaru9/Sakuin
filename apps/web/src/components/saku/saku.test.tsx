@@ -3,6 +3,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   BottomSheet,
+  CATEGORY_ICON_CHOICES,
   CategoryBadge,
   SakuMascot,
   SegmentedControl,
@@ -215,10 +216,21 @@ describe("CategoryBadge", () => {
     expect(inferred.container.firstChild).toHaveAttribute("data-icon", "coffee");
   });
 
-  it("memakai tampilan cadangan untuk ikon yang tidak dikenal", () => {
+  it("memakai tampilan cadangan berbentuk jelas untuk ikon yang tidak dikenal dan legacy ellipsis", () => {
     const { container } = render(<CategoryBadge icon="ikon-aneh" />);
 
     expect(container.firstChild).toHaveAttribute("data-icon", "fallback");
     expect(getCategoryVisual(null)).toBe(getCategoryVisual("ikon-aneh"));
+
+    // Legacy "ellipsis" categories now infer a real icon from name (e.g. Transportasi -> car, Skincare -> sparkles).
+    const legacyTransport = render(<CategoryBadge icon="ellipsis" name="Transportasi" />);
+    expect(legacyTransport.container.firstChild).toHaveAttribute("data-icon", "car");
+
+    const legacySkincare = render(<CategoryBadge icon="ellipsis" name="Skincare" />);
+    expect(legacySkincare.container.firstChild).toHaveAttribute("data-icon", "sparkles");
+
+    // Ellipsis ("...") is no longer offered as an icon choice.
+    expect(CATEGORY_ICON_CHOICES.EXPENSE).not.toContain("ellipsis");
+    expect(CATEGORY_ICON_CHOICES.INCOME).not.toContain("ellipsis");
   });
 });

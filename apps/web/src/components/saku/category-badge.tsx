@@ -14,11 +14,12 @@ import {
   Coins,
   Coffee,
   CreditCard,
-  Ellipsis,
+  Dumbbell,
   Fuel,
   Gamepad2,
   GraduationCap,
   Gift,
+  HeartHandshake,
   HeartPulse,
   House,
   Lightbulb,
@@ -33,12 +34,16 @@ import {
   Shirt,
   ShoppingBag,
   Smartphone,
+  Sparkles,
   Store,
+  Tag,
   Ticket,
   TrendingUp,
+  Tv,
   Utensils,
   Wallet,
   Wifi,
+  Wrench,
   type LucideIcon
 } from "lucide-react";
 import { cn } from "../../lib/cn";
@@ -51,39 +56,48 @@ export type CategoryVisual = {
   foreground: string;
 };
 
+// Always use a recognizable shaped icon as fallback, never vague dots ("...").
 const FALLBACK_VISUAL: CategoryVisual = {
-  Icon: Ellipsis,
+  Icon: Tag,
   background: "#ebe8f2",
   foreground: "#4b4666"
 };
 
 const VISUAL_KEYS_BY_CATEGORY_NAME: Array<[RegExp, string]> = [
-  [/\b(makan|makanan|kuliner|restoran|warung|jajan|snack|cemilan|sarapan|makan siang|makan malam)\b/i, "utensils"],
-  [/\b(minum|minuman|kopi|coffee|teh|cafe|kafe|boba)\b/i, "coffee"],
+  [/\b(makan|makanan|kuliner|restoran|resto|warung|jajan|snack|cemilan|camilan|sarapan|makan siang|makan malam|lunch|dinner|roti|bakso|mie|nasi|ayam|soto|sate)\b/i, "utensils"],
+  [/\b(minum|minuman|kopi|ngopi|coffee|teh|cafe|kafe|boba|jus)\b/i, "coffee"],
   [/\b(pizza)\b/i, "pizza"],
-  [/\b(buah|sayur|sehat|groceries|sembako)\b/i, "apple"],
-  [/\b(transport|kendaraan|mobil|motor|ojek|taksi|taxi|parkir)\b/i, "car"],
+  [/\b(buah|sayur|groceries|sembako)\b/i, "apple"],
+  [/\b(transportasi|transport|kendaraan|mobil|motor|ojek|ojol|gojek|grab|taksi|taxi|parkir|tol)\b/i, "car"],
   [/\b(sepeda|bike)\b/i, "bike"],
-  [/\b(bus|angkot|transit)\b/i, "bus-front"],
-  [/\b(bensin|pertalite|pertamax|fuel)\b/i, "fuel"],
-  [/\b(belanja|shopping|market|toko|mall|pasar)\b/i, "shopping-bag"],
-  [/\b(pakaian|baju|fashion|sepatu|sandal)\b/i, "shirt"],
-  [/\b(tagihan|bill|bayar|cicilan|kredit)\b/i, "receipt"],
-  [/\b(listrik|token|lampu)\b/i, "lightbulb"],
-  [/\b(internet|wifi|pulsa|data)\b/i, "wifi"],
-  [/\b(rumah|kos|kontrakan|sewa|properti)\b/i, "house"],
-  [/\b(kesehatan|sehat|dokter|rumah sakit|obat|vitamin|klinik)\b/i, "heart-pulse"],
-  [/\b(pendidikan|sekolah|kuliah|kursus|buku|belajar)\b/i, "book-open"],
+  [/\b(bus|angkot|transit|kereta)\b/i, "bus-front"],
+  [/\b(bensin|pertalite|pertamax|bbm|fuel)\b/i, "fuel"],
+  [/\b(skincare|kosmetik|makeup|kecantikan|salon|barber|perawatan|sabun|shampoo|parfum)\b/i, "sparkles"],
+  [/\b(pakaian|baju|celana|fashion|sepatu|sandal|laundry|cuci)\b/i, "shirt"],
+  [/\b(belanja|shopping|market|supermarket|minimarket|toko|mall|pasar|shopee|tokopedia|lazada|kebutuhan)\b/i, "shopping-bag"],
+  [/\b(listrik|token|pln|lampu)\b/i, "lightbulb"],
+  [/\b(internet|wifi|pulsa|kuota|data|indihome)\b/i, "wifi"],
+  [/\b(langganan|subscription|netflix|spotify|youtube|streaming|tv)\b/i, "tv"],
+  [/\b(tagihan|bill|bayar|cicilan|kredit|bpjs|pdam|pajak|asuransi|utang|hutang)\b/i, "receipt"],
+  [/\b(rumah|kos|kosan|kost|kontrakan|sewa|properti)\b/i, "house"],
+  [/\b(kesehatan|sehat|dokter|rumah sakit|obat|vitamin|klinik|apotek)\b/i, "heart-pulse"],
+  [/\b(olahraga|gym|fitness|futsal|badminton|lari|renang)\b/i, "dumbbell"],
+  [/\b(servis|service|bengkel|perbaikan|maintenance|tukang)\b/i, "wrench"],
+  [/\b(pendidikan|sekolah|kuliah|kursus|buku|belajar|ukt|spp)\b/i, "book-open"],
+  [/\b(elektronik|hp|gadget|laptop|komputer|aksesoris)\b/i, "smartphone"],
   [/\b(hiburan|game|gaming|permainan)\b/i, "gamepad-2"],
   [/\b(musik|konser|lagu)\b/i, "music"],
   [/\b(film|bioskop|nonton|tiket)\b/i, "ticket"],
   [/\b(hewan|peliharaan|kucing|anjing|pet)\b/i, "paw-print"],
-  [/\b(liburan|travel|perjalanan|wisata|pesawat)\b/i, "plane"],
-  [/\b(hadiah|kado|donasi|sumbangan)\b/i, "gift"],
+  [/\b(liburan|travel|perjalanan|wisata|pesawat|hotel)\b/i, "plane"],
+  [/\b(keluarga|ortu|orang tua|anak|bayi|pacar|pasangan|sosial|arisan|sedekah|zakat|infak|amal|donasi|sumbangan)\b/i, "heart-handshake"],
+  [/\b(hadiah|kado|bonus|thr|tunjangan)\b/i, "gift"],
+  [/\b(investasi|saham|reksadana|crypto|emas|dividen|bunga)\b/i, "trending-up"],
   [/\b(tabungan|nabung|saving)\b/i, "piggy-bank"],
-  [/\b(gaji|salary|pendapatan|pemasukan)\b/i, "wallet"],
-  [/\b(bonus|thr|tunjangan)\b/i, "gift"],
-  [/\b(kerja|pekerjaan|freelance|bisnis|usaha)\b/i, "briefcase"]
+  [/\b(transfer|kirim|tarik tunai|top up|topup|ewallet|dompet)\b/i, "credit-card"],
+  [/\b(gaji|salary|pendapatan|pemasukan|upah)\b/i, "wallet"],
+  [/\b(kerja|pekerjaan|freelance|bisnis|usaha|proyek|project|jualan)\b/i, "briefcase"],
+  [/\b(refund|cashback|kiriman|uang saku)\b/i, "plus-circle"]
 ];
 
 // Keyed by the `icon` value stored on categories (see apps/api default-categories.ts).
@@ -129,7 +143,12 @@ const CATEGORY_VISUALS: Record<string, CategoryVisual> = {
   "credit-card": { Icon: CreditCard, background: "#dde8ff", foreground: "#1f4fb8" },
   "building-2": { Icon: Building2, background: "#e4e1ee", foreground: "#3f3a5a" },
   store: { Icon: Store, background: "#ffd6e6", foreground: "#be185d" },
-  ellipsis: FALLBACK_VISUAL
+  sparkles: { Icon: Sparkles, background: "#ffd6e6", foreground: "#be185d" },
+  dumbbell: { Icon: Dumbbell, background: "#d6f3f7", foreground: "#0e7490" },
+  wrench: { Icon: Wrench, background: "#e4e1ee", foreground: "#3f3a5a" },
+  "heart-handshake": { Icon: HeartHandshake, background: "#ffe1dc", foreground: "#b42318" },
+  tv: { Icon: Tv, background: "#e7ddff", foreground: "#5b21b6" },
+  tag: FALLBACK_VISUAL
 };
 
 /** Icon keys offered in "Kategori baru", per transaction type. */
@@ -146,12 +165,16 @@ export const CATEGORY_ICON_CHOICES = {
     "shopping-bag",
     "shopping-cart",
     "shirt",
+    "sparkles",
     "receipt",
     "house",
     "lightbulb",
     "wifi",
+    "tv",
     "heart-pulse",
     "pill",
+    "dumbbell",
+    "wrench",
     "book-open",
     "graduation-cap",
     "smartphone",
@@ -160,9 +183,10 @@ export const CATEGORY_ICON_CHOICES = {
     "ticket",
     "paw-print",
     "plane",
+    "heart-handshake",
     "gift",
     "piggy-bank",
-    "ellipsis"
+    "tag"
   ],
   INCOME: [
     "wallet",
@@ -178,7 +202,7 @@ export const CATEGORY_ICON_CHOICES = {
     "gift",
     "piggy-bank",
     "plus-circle",
-    "ellipsis"
+    "tag"
   ]
 } as const;
 
@@ -199,13 +223,18 @@ function getNameVisualKey(name?: string | null) {
   return VISUAL_KEYS_BY_CATEGORY_NAME.find(([pattern]) => pattern.test(normalizedName))?.[1] ?? null;
 }
 
-export function getCategoryVisual(icon?: string | null, name?: string | null): CategoryVisual {
-  if (icon && CATEGORY_VISUALS[icon]) {
-    return CATEGORY_VISUALS[icon];
+function resolveVisualKey(icon?: string | null, name?: string | null) {
+  // Treat legacy "ellipsis" icons as unspecified so existing categories get a real shaped icon.
+  if (icon && icon !== "ellipsis" && CATEGORY_VISUALS[icon]) {
+    return icon;
   }
 
-  const nameVisualKey = getNameVisualKey(name);
-  return nameVisualKey ? CATEGORY_VISUALS[nameVisualKey] : FALLBACK_VISUAL;
+  return getNameVisualKey(name);
+}
+
+export function getCategoryVisual(icon?: string | null, name?: string | null): CategoryVisual {
+  const key = resolveVisualKey(icon, name);
+  return key ? CATEGORY_VISUALS[key] : FALLBACK_VISUAL;
 }
 
 type CategoryBadgeProps = {
@@ -216,14 +245,14 @@ type CategoryBadgeProps = {
 };
 
 export function CategoryBadge({ icon, name, size = 38, className }: CategoryBadgeProps) {
-  const visual = getCategoryVisual(icon, name);
-  const iconKey = icon && CATEGORY_VISUALS[icon] ? icon : getNameVisualKey(name) ?? "fallback";
+  const key = resolveVisualKey(icon, name);
+  const visual = key ? CATEGORY_VISUALS[key] : FALLBACK_VISUAL;
 
   return (
     <span
       aria-hidden="true"
       className={cn("saku-line-thin inline-flex shrink-0 items-center justify-center rounded-full", className)}
-      data-icon={iconKey}
+      data-icon={key ?? "fallback"}
       style={{ width: size, height: size, background: visual.background }}
     >
       <visual.Icon

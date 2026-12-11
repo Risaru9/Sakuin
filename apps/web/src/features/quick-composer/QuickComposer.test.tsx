@@ -312,11 +312,25 @@ describe("QuickComposer", () => {
     expect(screen.getByRole("button", { name: "Catat Gaji" })).toBeInTheDocument();
   });
 
+  it("changes the date directly from the date chip without opening detail sheet", async () => {
+    const { user } = renderComposer();
+
+    await typeEntry(user, "kopi susu 18rb");
+    await user.click(screen.getByRole("button", { name: /tanggal hari ini/i }));
+
+    const dateSheet = await screen.findByRole("dialog", { name: "Pilih tanggal" });
+    expect(screen.queryByRole("dialog", { name: "Detail catatan" })).not.toBeInTheDocument();
+
+    await user.click(within(dateSheet).getByRole("button", { name: "Kemarin" }));
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Pilih tanggal" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: /tanggal kemarin/i })).toBeInTheDocument();
+  });
+
   it("lists parsed items in the detail sheet for multiple transactions", async () => {
     const { user } = renderComposer();
 
     await typeEntry(user, "kopi 18rb, parkir 5rb");
-    await user.click(screen.getByRole("button", { name: /hari ini/i }));
+    await user.click(screen.getByRole("button", { name: /rincian 2 transaksi/i }));
 
     const sheet = await screen.findByRole("dialog", { name: "Detail catatan" });
     const list = within(sheet).getByRole("list", { name: "Rincian transaksi" });
