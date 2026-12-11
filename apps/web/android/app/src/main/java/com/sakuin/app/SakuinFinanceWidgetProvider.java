@@ -36,6 +36,8 @@ public class SakuinFinanceWidgetProvider extends AppWidgetProvider {
         super.onReceive(c, intent);
         String action = intent.getAction();
         if (ACTION_PINNED.equals(action)) {
+            AppWidgetManager m = AppWidgetManager.getInstance(c);
+            onUpdate(c, m, m.getAppWidgetIds(new ComponentName(c, getProviderClass())));
             c.startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else if (ACTION_REFRESH.equals(action) || Intent.ACTION_BOOT_COMPLETED.equals(action) || Intent.ACTION_USER_PRESENT.equals(action)) {
             AppWidgetManager m = AppWidgetManager.getInstance(c);
@@ -52,23 +54,69 @@ public class SakuinFinanceWidgetProvider extends AppWidgetProvider {
         Bundle options = manager.getAppWidgetOptions(id);
         ArrayList<SizeF> sizes = Build.VERSION.SDK_INT >= 31 ? options.getParcelableArrayList(AppWidgetManager.OPTION_APPWIDGET_SIZES) : null;
         if (Build.VERSION.SDK_INT >= 31 && sizes != null && !sizes.isEmpty() && sizes.size() <= 16) {
-            Map<SizeF, RemoteViews> variants = new LinkedHashMap<>();
+            Map<SizeF, float[]> normalized = new LinkedHashMap<>();
             float area = 0;
-            for (SizeF s : sizes) area += Math.max(1,s.getWidth()) * Math.max(1,s.getHeight());
-            float resolution = resolution(c, area);
-            for (SizeF s : sizes) if (s.getWidth() > 0 && s.getHeight() > 0) variants.put(s, createViews(c,s.getWidth(),s.getHeight(),data,resolution));
-            if (!variants.isEmpty()) { manager.updateAppWidget(id,new RemoteViews(variants)); return; }
+            for (SizeF s : sizes) {
+                if (s.getWidth() > 0 && s.getHeight() > 0) {
+                    float[] safe = normalizeSize(c, s.getWidth(), s.getHeight(), isLarge());
+                    normalized.put(s, safe);
+                    area += safe[0] * safe[1];
+                }
+            }
+            if (!normalized.isEmpty()) {
+                float resolution = resolution(c, area);
+                Map<SizeF, RemoteViews> variants = new LinkedHashMap<>();
+                for (Map.Entry<SizeF, float[]> entry : normalized.entrySet()) {
+                    float[] safe = entry.getValue();
+                    variants.put(entry.getKey(), createViews(c, safe[0], safe[1], data, resolution));
+                }
+                manager.updateAppWidget(id, new RemoteViews(variants));
+                return;
+            }
         }
-        float w = size(options,AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH,267);
-        float h = size(options,AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT,isLarge() ? 200 : 131);
-        float landscapeW = size(options,AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH,(int)w);
-        float landscapeH = size(options,AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT,(int)h);
-        float resolution = resolution(c,w*h+landscapeW*landscapeH);
+        float[] portrait = normalizeSize(
+                c,
+                size(options, AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 267),
+                size(options, AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, isLarge() ? 200 : 131),
+                isLarge());
+        float[] landscape = normalizeSize(
+                c,
+                size(options, AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, Math.round(portrait[0])),
+                size(options, AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, Math.round(portrait[1])),
+                isLarge());
+        float resolution = resolution(c, portrait[0] * portrait[1] + landscape[0] * landscape[1]);
         // Legacy launchers report portrait=minWidth/maxHeight, landscape=maxWidth/minHeight.
-        manager.updateAppWidget(id,new RemoteViews(createViews(c,landscapeW,landscapeH,data,resolution),createViews(c,w,h,data,resolution)));
+        manager.updateAppWidget(id, new RemoteViews(
+                createViews(c, landscape[0], landscape[1], data, resolution),
+                createViews(c, portrait[0], portrait[1], data, resolution)));
     }
 
-    private int size(Bundle options,String key,int fallback) { int value = options.getInt(key,fallback); return value > 0 ? value : fallback; }
+    private int size(Bundle options, String key, int fallback) { int value = options.getInt(key, fallback); return value > 0 ? value : fallback; }
+
+    private static float[] normalizeSize(Context c, float w, float h, boolean large) {
+        android.util.DisplayMetrics display = c.getResources().getDisplayMetrics();
+        float density = Math.max(1f, display.density);
+        return normalizeSize(w, h, display.widthPixels / density, display.heightPixels / density, density, large);
+    }
+
+    /** Guard against OEM launchers (ColorOS/RealmeUI/MIUI) that pass px instead of dp or bogus strip heights. */
+    static float[] normalizeSize(float w, float h, float screenWidthDp, float screenHeightDp, float density, boolean large) {
+        float fallbackW = 267f;
+        float fallbackH = large ? 200f : 131f;
+        if (w <= 0f) w = fallbackW;
+        if (h <= 0f) h = fallbackH;
+        if (density > 1f) {
+            if (screenWidthDp > 0f && w > screenWidthDp * 1.15f) w /= density;
+            if (screenHeightDp > 0f && h > screenHeightDp * 1.15f) h /= density;
+        }
+        w = Math.max(w, 160f);
+        // Ratios above 4.6:1 (e.g. 320x42dp or a px/dp mix) crush the card into an unreadable sliver.
+        float maxRatio = large ? 2.6f : 4.6f;
+        if (h < 52f || w / h > maxRatio) {
+            h = Math.max(h, w / (large ? 1.6f : 2.35f));
+        }
+        return new float[] { w, h };
+    }
 
     float resolution(Context c, float area) {
         android.util.DisplayMetrics display = c.getResources().getDisplayMetrics();

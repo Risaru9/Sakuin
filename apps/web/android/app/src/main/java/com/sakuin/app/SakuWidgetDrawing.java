@@ -22,25 +22,42 @@ final class SakuWidgetDrawing {
     private final Typeface head, body;
     private final float scale, width, height;
 
+    static boolean isCompact(float w, float h, boolean large) {
+        return !large && (h < 96f || (h > 0f && w / h > 3.1f));
+    }
+
     SakuWidgetDrawing(Context c, float w, float h, boolean large, boolean login, JSONObject data, long at, float pixelsPerDp) {
         context = c;
-        scale = Math.min(w / 360f, h / (large ? 268f : 164f));
+        boolean compact = isCompact(w, h, large);
+        float baseHeight = large ? 268f : compact ? 84f : 164f;
+        scale = Math.min(w / 360f, h / baseHeight);
         width = w / scale; height = h / scale;
         bitmap = Bitmap.createBitmap(Math.max(1, Math.round(w * pixelsPerDp)), Math.max(1, Math.round(h * pixelsPerDp)), Bitmap.Config.ARGB_8888);
         canvas = new Canvas(bitmap); canvas.scale(bitmap.getWidth() / width, bitmap.getHeight() / height);
         head = ResourcesCompat.getFont(c, R.font.fredoka_semibold);
         body = ResourcesCompat.getFont(c, R.font.nunito_extrabold);
-        box(new RectF(4, 4, width, height), 26, INK, 0);
-        box(new RectF(1.25f, 1.25f, width - 5.25f, height - 5.25f), 26, CREAM, 2.5f);
+        float radius = compact ? 20f : 26f;
+        box(new RectF(4, 4, width, height), radius, INK, 0);
+        box(new RectF(1.25f, 1.25f, width - 5.25f, height - 5.25f), radius, CREAM, 2.5f);
         if (login || data == null) {
-            // Centre the message on wide cards instead of leaving the right half empty.
-            float y = (height - 118) / 2, x = Math.max(0, (width - 360) / 2), textWidth = Math.min(width - 126, 234);
-            mascot(R.drawable.saku_wow, x + 22, y + 24, 66);
-            text(login ? "Masuk dulu, ya" : "Belum ada data", x + 104, y + 8, textWidth, 20, INK, true);
-            text(login ? "Widget tampil setelah kamu masuk di" : "Sambungkan internet untuk memuat", x + 104, y + 36, textWidth, 12, MUTED, false);
-            text(login ? "aplikasi." : "catatanmu.", x + 104, y + 54, textWidth, 12, MUTED, false);
-            quick.set(x + 104, y + 80, x + 230, y + 122);
-            button(quick, login ? "Buka Sakuin" : "+ Catat", 16);
+            if (compact) {
+                float cy = (height - 4) / 2f;
+                mascot(R.drawable.saku_wow, 14, cy - 23, 46);
+                float textWidth = Math.max(80f, width - 196f);
+                text(login ? "Masuk dulu, ya" : "Belum ada data", 68, cy - 19, textWidth, 16, INK, true);
+                text(login ? "Buka aplikasi Sakuin" : "Cek koneksi internet", 68, cy + 3, textWidth, 11, MUTED, false);
+                quick.set(width - 118, cy - 20, width - 14, cy + 20);
+                button(quick, login ? "Buka" : "+ Catat", 15);
+            } else {
+                // Centre the message on wide cards instead of leaving the right half empty.
+                float y = (height - 118) / 2, x = Math.max(0, (width - 360) / 2), textWidth = Math.min(width - 126, 234);
+                mascot(R.drawable.saku_wow, x + 22, y + 24, 66);
+                text(login ? "Masuk dulu, ya" : "Belum ada data", x + 104, y + 8, textWidth, 20, INK, true);
+                text(login ? "Widget tampil setelah kamu masuk di" : "Sambungkan internet untuk memuat", x + 104, y + 36, textWidth, 12, MUTED, false);
+                text(login ? "aplikasi." : "catatanmu.", x + 104, y + 54, textWidth, 12, MUTED, false);
+                quick.set(x + 104, y + 80, x + 230, y + 122);
+                button(quick, login ? "Buka Sakuin" : "+ Catat", 16);
+            }
             description = login ? "Masuk dulu, ya. Widget tampil setelah kamu masuk di aplikasi." : "Belum ada data. Sambungkan internet untuk memuat catatan.";
         } else {
             JSONObject month = data.optJSONObject("month"), budget = data.optJSONObject("budget"), top = data.optJSONObject("topCategory");
@@ -81,6 +98,16 @@ final class SakuWidgetDrawing {
                 String lastLine = last == null ? "Belum ada catatan" : "Terakhir: " + last.optString("name") + ("INCOME".equals(last.optString("type")) ? " +" : " −") + SakuStore.number(last.optDouble("amount"));
                 text(lastLine, 20, height - 86, width - 40, 12, MUTED, false);
                 quick.set(18, height - 62, width - 20, height - 18); button(quick, "+ Catat", 18);
+            } else if (compact) {
+                // Dedicated 1-row layout so short/4x1 slots stay legible instead of shrinking the 4x2 card.
+                float cy = (height - 4) / 2f;
+                mascot(mood, 14, cy - 23, 46);
+                float textWidth = Math.max(80f, width - 196f);
+                text("Keluar hari ini", 68, cy - 28, textWidth, 10.5f, MUTED, false);
+                text(today, 68, cy - 15, textWidth, 23, INK, true);
+                text("Sisa " + left, 68, cy + 13, textWidth, 11, INK, false);
+                quick.set(width - 116, cy - 21, width - 14, cy + 21);
+                button(quick, "+ Catat", 16);
             } else {
                 // Taller-than-designed cards share the spare height, instead of one big gap in the middle.
                 float extra = Math.max(0, height - 164), down = extra * .3f, up = height - extra * .3f;

@@ -1,5 +1,6 @@
 package com.sakuin.app;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -89,5 +90,38 @@ public class WidgetLayoutSafetyTest {
             assertTrue("Widget layouts have no @+id/" + ids.group(1),
                     layouts.indexOf("@+id/" + ids.group(1) + "\"") >= 0);
         }
+    }
+
+    @Test
+    public void widgetProviderInfoEnforcesTwoRowMinimumOnTallScreens() throws IOException {
+        String xml = read(RES.resolve("xml").resolve("sakuin_finance_widget_info.xml"));
+        assertTrue("minHeight should be >= 140dp for 20:9 5-row launchers", xml.contains("android:minHeight=\"140dp\""));
+        assertTrue("minResizeWidth must be declared", xml.contains("android:minResizeWidth="));
+        assertTrue("minResizeHeight must be declared", xml.contains("android:minResizeHeight="));
+    }
+
+    @Test
+    public void normalizeSizeRecoversFromOemPixelWidthAndUltraThinStripMetrics() {
+        // ColorOS/RealmeUI bug: width reported in px (960) while height is in dp (130) at 3x density.
+        float[] pxFixed = SakuinFinanceWidgetProvider.normalizeSize(960f, 130f, 360f, 800f, 3f, false);
+        assertEquals(320f, pxFixed[0], 0.5f);
+        assertEquals(130f, pxFixed[1], 0.5f);
+
+        // Broken ultra-thin aspect ratio (~7.6:1) should recover to a readable 4x2 proportion.
+        float[] stripFixed = SakuinFinanceWidgetProvider.normalizeSize(320f, 42f, 360f, 800f, 3f, false);
+        assertEquals(320f, stripFixed[0], 0.5f);
+        assertTrue("Recovered height should be >= 130dp", stripFixed[1] >= 130f);
+
+        // Legitimate 4x1 cell stays compact so the dedicated 1-row layout draws cleanly.
+        float[] compactCell = SakuinFinanceWidgetProvider.normalizeSize(300f, 76f, 360f, 800f, 3f, false);
+        assertEquals(300f, compactCell[0], 0.5f);
+        assertEquals(76f, compactCell[1], 0.5f);
+        assertTrue(SakuWidgetDrawing.isCompact(compactCell[0], compactCell[1], false));
+
+        // Normal 4x2 phone widget stays untouched and uses the standard 4x2 card layout.
+        float[] normal = SakuinFinanceWidgetProvider.normalizeSize(320f, 148f, 392f, 850f, 2.75f, false);
+        assertEquals(320f, normal[0], 0.5f);
+        assertEquals(148f, normal[1], 0.5f);
+        assertFalse(SakuWidgetDrawing.isCompact(normal[0], normal[1], false));
     }
 }
