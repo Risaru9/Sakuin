@@ -39,7 +39,7 @@ export class CircuitBreaker {
       this.onSuccess();
       return result;
     } catch (error) {
-      this.onFailure(error as Error);
+      this.onFailure();
       return fallback(error as Error);
     }
   }
@@ -52,9 +52,9 @@ export class CircuitBreaker {
     }
   }
 
-  private onFailure(error: Error) {
+  private onFailure() {
     this.failureCount++;
-    console.error(`[CircuitBreaker] Request failed. Count: ${this.failureCount}/${this.failureThreshold}. Error:`, error.message);
+    console.error(`[CircuitBreaker] Request failed. Count: ${this.failureCount}/${this.failureThreshold}.`);
 
     if (this.state === "CLOSED" && this.failureCount >= this.failureThreshold) {
       this.trip();

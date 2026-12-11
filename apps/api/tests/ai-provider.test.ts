@@ -47,7 +47,8 @@ describe("AI Gemini provider", () => {
         systemInstruction:
           "Kamu adalah Asisten Sakuin yang hanya menjawab topik finansial.",
         maxOutputTokens: 1200,
-        temperature: 0.35
+        temperature: 0.35,
+        httpOptions: { timeout: 10_000, retryOptions: { attempts: 1 } }
       }
     });
   });
@@ -84,7 +85,8 @@ describe("AI Gemini provider", () => {
         systemInstruction:
           "Kamu adalah Asisten Sakuin yang hanya menjawab topik finansial.",
         maxOutputTokens: 1200,
-        temperature: 0.35
+        temperature: 0.35,
+        httpOptions: { timeout: 10_000, retryOptions: { attempts: 1 } }
       }
     });
   });
@@ -120,7 +122,8 @@ describe("AI Gemini provider", () => {
         systemInstruction:
           "Kamu adalah Asisten Sakuin yang hanya menjawab topik finansial.",
         maxOutputTokens: 1200,
-        temperature: 0.25
+        temperature: 0.25,
+        httpOptions: { timeout: 10_000, retryOptions: { attempts: 1 } }
       }
     });
   });
@@ -193,5 +196,37 @@ describe("AI Gemini provider", () => {
     ).rejects.toThrow(AiProviderResponseError);
 
     expect(generateContent).toHaveBeenCalledTimes(1);
+  });
+
+  it("menghentikan permintaan penyedia yang lambat dan mencatat durasi tanpa isi chat", async () => {
+    vi.useFakeTimers();
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    const fetchProvider = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal?.reason), { once: true });
+    }));
+    vi.stubGlobal("fetch", fetchProvider);
+
+    try {
+      const provider = createGeminiTextProvider({ apiKey: "local-fake-key", model: "test-model" });
+      const result = provider.generateText({ systemInstruction: "Sakuin", prompt: "isi chat sintetis" });
+      const rejection = expect(result).rejects.toThrow(AiProviderResponseError);
+
+      await vi.advanceTimersByTimeAsync(10_000);
+      await rejection;
+      expect(fetchProvider).toHaveBeenCalledOnce();
+      const entry = JSON.parse(log.mock.calls[0][0]);
+      expect(entry).toEqual({
+        level: "info",
+        event: "ai.provider_call",
+        model: "test-model",
+        outcome: "error",
+        durationMs: expect.any(Number),
+        timestamp: expect.any(String)
+      });
+    } finally {
+      log.mockRestore();
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
   });
 });

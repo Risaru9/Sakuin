@@ -1073,6 +1073,10 @@ ai.provider_used
 ai.provider_fallback
 ```
 
+Log `ai.provider_call` mencatat model, hasil, dan durasi setiap panggilan Gemini dalam milidetik. Tiap percobaan memakai batas waktu 10 detik. Gunakan `http_request.durationMs` untuk durasi seluruh request chat dan `ai.provider_local_fallback` untuk melihat kapan chat memakai analisis lokal.
+
+Saran mingguan memakai `GEMINI_MODEL_DEFAULT`. Promptnya hanya berisi angka agregat dan kategori bernomor. Nama akun dan kategori asli tampil di aplikasi sesuai kebutuhan, sementara saran berbasis aturan lokal tersedia ketika Gemini gagal.
+
 Jika audit event AI disimpan ke database:
 
 ```txt

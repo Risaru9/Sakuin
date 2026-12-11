@@ -47,7 +47,7 @@ android {
             if (hasReleaseSigning) {
                 signingConfig signingConfigs.release
             } else {
-                logger.warn("Release signing is not configured; building an unsigned release APK.")
+                throw new GradleException("Release signing is required. Configure keystore.properties or CI signing secrets.")
             }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'

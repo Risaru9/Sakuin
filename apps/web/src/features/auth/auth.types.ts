@@ -7,6 +7,12 @@ export type AuthUser = {
 
 export type AuthResponse = {
   token: string;
+  refreshToken?: string;
+  user: AuthUser;
+};
+
+export type MobileAuthHandoffResponse = {
+  code: string;
   user: AuthUser;
 };
 

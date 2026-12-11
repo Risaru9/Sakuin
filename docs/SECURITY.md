@@ -34,7 +34,14 @@ Status security terbaru:
 [✓] CORS allowlist aktif
 [✓] Security headers aktif
 [✓] Request body size limit aktif
-[✓] Rate limiting aktif
+[✓] Rate limiting aktif dan memakai bucket PostgreSQL saat production
+[✓] Session version dan logout/reset password dapat mencabut token aktif
+[✓] OAuth mobile memakai one-time handoff code, bukan JWT di deep link
+[✓] Token Android disimpan terenkripsi dengan Android Keystore
+[✓] Gmail auto-sync default hanya membuat item review
+[✓] Gmail disconnect membersihkan credential lokal dan mencoba revoke provider
+[✓] Account deletion preview dan self-service endpoint terproteksi tersedia
+[✓] Cache private memiliki TTL, batas ukuran, dan dibersihkan saat logout
 [✓] Production error masking aktif
 [✓] Request ID aktif
 [✓] Safe request logging aktif
@@ -56,17 +63,13 @@ Status security terbaru:
 Security yang masih menjadi backlog:
 
 ```txt
-[ ] Distributed rate limiting dengan Redis/Upstash/KV
-[ ] Better JWT/session strategy
+[ ] Migrasi auth ke refresh token/httpOnly secure cookie
 [ ] Refresh token strategy
-[ ] Migrasi auth ke httpOnly secure cookie
 [ ] CSRF strategy jika memakai cookie
-[ ] Session invalidation/logout server-side
 [ ] Email verification untuk akun email/password
 [ ] Password change flow untuk user login
 [ ] Cleanup unused Resend env/config reference jika masih ada
 [ ] OAuth token encryption jika nanti memakai provider API sensitif
-[ ] Gmail disconnect/revoke mechanism jika Gmail API dibuat
 [ ] Privacy policy untuk integrasi sensitif
 [ ] Data retention policy untuk hasil ekstraksi transaksi
 [ ] Audit log viewer/admin policy
@@ -163,6 +166,8 @@ Authorization: Bearer <token>
 
 Backend mengambil `userId` dari payload token. Frontend tidak boleh mengirim `userId` secara manual untuk menentukan ownership data.
 
+Access token berlaku 24 jam. Web memperbaruinya saat API mengembalikan `401`, selama sesi perangkat belum mencapai batas 30 hari sejak login. Logout mencabut sesi perangkat tersebut. Reset password mencabut seluruh sesi akun. Sesi lama yang belum memiliki refresh token mendapatkannya saat login berikutnya.
+
 Current behavior:
 
 ```txt
@@ -182,9 +187,9 @@ Current behavior:
 Catatan risiko:
 
 ```txt
-Token saat ini masih disimpan di localStorage pada frontend.
-Ini cukup untuk MVP/production awal, tetapi memiliki risiko jika terjadi XSS.
-Jika halaman terkena XSS, script berbahaya dapat membaca token dari localStorage.
+Access token dan refresh token disimpan di localStorage pada frontend.
+Jika halaman terkena XSS, script berbahaya dapat membaca kedua token tersebut.
+Database menyimpan hash refresh token. Service worker dan widget menerima access token saja.
 ```
 
 Backlog peningkatan:
@@ -193,8 +198,6 @@ Backlog peningkatan:
 [ ] Evaluasi migrasi token ke httpOnly secure sameSite cookie
 [ ] Evaluasi CSRF protection jika memakai cookie
 [ ] Evaluasi refresh token rotation
-[ ] Evaluasi session invalidation
-[ ] Evaluasi logout server-side
 ```
 
 Migrasi ke cookie tidak boleh dilakukan terburu-buru karena berdampak ke:
@@ -830,18 +833,17 @@ Mengurangi risiko Gemini quota habis.
 Batasan saat ini:
 
 ```txt
-Rate limit menggunakan in-memory store.
-Cukup untuk baseline/MVP dan low traffic.
-Tidak ideal untuk serverless/multi-instance production karena state bisa berbeda antar instance.
+Development/test memakai in-memory store agar test tetap cepat.
+Production memakai tabel RateLimitBucket di PostgreSQL dengan operasi atomic.
+Bucket expired dibersihkan berkala.
+Jika deployment berada di belakang proxy, TRUST_PROXY hanya boleh diaktifkan
+untuk proxy yang benar-benar dipercaya dan menimpa forwarded headers.
 ```
 
 Backlog:
 
 ```txt
-[ ] Redis-based rate limit
-[ ] Upstash Redis rate limit
-[ ] Vercel KV rate limit
-[ ] Centralized store agar konsisten lintas instance
+[ ] Evaluasi Redis/Upstash jika traffic meningkat dan database rate-limit perlu dipisahkan
 ```
 
 Aturan:
@@ -1708,36 +1710,33 @@ catat makan 12000 minum 4000 cimol 4000 cireng 5000
 
 ---
 
-## 32. Future Sensitive Integrations
+## 32. Sensitive Integrations
 
-Fitur seperti Gmail/e-wallet/mobile banking detection sangat sensitif.
+Gmail transaction detection sudah tersedia sebagai integrasi sensitif terbatas.
+E-wallet/mobile banking lain masih future scope.
 
-Tidak boleh dibuat sebelum ada desain untuk:
+Gmail integration baseline yang sudah diterapkan:
 
 ```txt
-Explicit user consent
-Data minimization
-Token handling
-Token encryption jika token disimpan
-Disconnect/revoke flow
-Draft-first extraction
-User review before save
-Audit event aman
-Data retention policy
-Privacy policy
-Rate limiting
-Provider error handling
-Data isolation tests
-Manual regression checklist
+[✓] Explicit user consent dari user yang menghubungkan Gmail
+[✓] Data minimization dan batas body/MIME/response
+[✓] Token encryption saat credential Gmail disimpan
+[✓] Timeout dan provider error handling
+[✓] Disconnect membersihkan credential lokal dan mencoba revoke provider
+[✓] Sync terjadwal selalu membuat item review, bukan transaksi otomatis
+[✓] Rate limiting melalui general API limiter/cron secret
+[✓] Ownership filter dan validasi request
+[✓] UI approve/ignore sebelum transaksi final
 ```
 
 Aturan:
 
 ```txt
-Jangan langsung membaca Gmail user hanya karena Google Login sudah ada.
-Google Login saat ini hanya untuk autentikasi.
-Sakuin tidak meminta Gmail scope.
-Jika Gmail integration dibuat, harus menjadi fase security besar tersendiri.
+Jangan membaca Gmail user hanya karena Google Login sudah ada.
+Gmail hanya boleh dibaca setelah explicit OAuth consent untuk integrasi Gmail.
+Google Login dan Gmail OAuth harus tetap diperlakukan sebagai dua scope berbeda.
+Auto-sync tidak boleh mengubah email menjadi transaksi final tanpa review user.
+E-wallet/mobile banking baru harus mengikuti baseline yang sama sebelum coding.
 ```
 
 ---
@@ -1748,11 +1747,9 @@ Prioritas backlog:
 
 ```txt
 [ ] Cleanup unused Resend env/config reference jika masih ada
-[ ] Distributed rate limiting
 [ ] httpOnly secure cookie migration
 [ ] CSRF strategy jika memakai cookie
 [ ] Refresh token strategy
-[ ] Server-side session invalidation
 [ ] Email verification untuk akun email/password
 [ ] Password change flow untuk user login
 [ ] Frontend CSP hardening
@@ -1762,7 +1759,7 @@ Prioritas backlog:
 [ ] Financial AI audit events yang aman
 [ ] Persistent AI chat history privacy design
 [ ] Import/export security review
-[ ] Gmail/e-wallet integration security design
+[✓] Gmail integration baseline: consent, token encryption, timeout/size limit, review-first auto-sync, disconnect cleanup
 [ ] Formal penetration testing
 ```
 
@@ -1783,7 +1780,9 @@ Jangan kirim semua transaksi mentah ke AI provider.
 Jangan auto-save transaksi dari AI.
 Jangan pakai Gemini untuk transaction draft.
 Jangan jawab out-of-scope dengan provider call.
-Jangan cache API private user di service worker.
+Service worker tidak boleh melakukan cache response API private. Token hanya
+dipakai sebagai credential runtime untuk fitur widget/background yang memang
+memerlukannya dan harus dihapus saat logout.
 Jangan log export content.
 Jangan simpan prompt/response AI penuh jika sensitif.
 Jangan mencampur data user lain dalam summary/export/AI context.
@@ -1803,7 +1802,12 @@ Sakuin saat ini sudah memiliki security baseline yang cukup baik untuk MVP/produ
 [✓] Gmail SMTP berjalan dengan App Password
 [✓] Data isolation diterapkan
 [✓] Request validation diterapkan
-[✓] Rate limit baseline diterapkan
+[✓] Rate limit baseline diterapkan dan production-shared melalui PostgreSQL
+[✓] Session revocation melalui sessionVersion diterapkan
+[✓] Native auth handoff tidak membawa JWT melalui deep link
+[✓] Android token storage memakai Android Keystore
+[✓] Gmail auto-sync review-first dan credential cleanup diterapkan
+[✓] Account deletion endpoint terproteksi dan transactional diterapkan
 [✓] Request ID diterapkan
 [✓] Safe request logging diterapkan
 [✓] Safe security event logging diterapkan
@@ -1820,12 +1824,11 @@ Namun beberapa hal masih perlu ditingkatkan sebelum fitur makin sensitif:
 
 ```txt
 [ ] Token masih di localStorage
-[ ] Rate limit masih in-memory
-[ ] Belum ada httpOnly cookie/session hardening
+[ ] Access token web masih di localStorage/CacheStorage; migrasi httpOnly cookie belum dilakukan
+[ ] Belum ada refresh-token rotation
 [ ] Belum ada privacy policy formal
 [ ] Belum ada data retention policy
 [ ] Belum ada formal penetration testing
-[ ] Belum ada security design untuk Gmail/e-wallet extraction
 ```
 
 Kesimpulan:

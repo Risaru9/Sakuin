@@ -70,7 +70,7 @@ export async function createTransactionsBulkController(c: Context<AppEnv>) {
   const userId = getAuthenticatedUserId(c);
   const input = c.get("validatedJson") as CreateTransactionsBulkInput;
 
-  const transactions = await createTransactionsBulk(userId, input);
+  const transactions = await createTransactionsBulk(userId, input, input.requestId);
 
   for (const [index, transaction] of transactions.entries()) {
     const transactionInput = input.transactions[index];

@@ -27,8 +27,10 @@ model User {
   email                String         @unique
   passwordHash         String?
   safeBalanceLimit     Decimal        @default(0) @db.Decimal(18, 2)
+  sessionVersion       Int            @default(0)
   resetPasswordToken   String?
   resetPasswordExpires DateTime?
+  passwordResetRequestedAt DateTime?
   transactions         Transaction[]
   accounts             Account[]
   accountTransfers     AccountTransfer[]
@@ -44,6 +46,8 @@ model User {
   recurringRules       RecurringRule[]
   recurringRuns        RecurringRuleRun[]
   chatMessages         ChatMessage[]
+  authHandoffs         AuthHandoff[]
+  authSessions         AuthSession[]
   createdAt            DateTime       @default(now())
   updatedAt            DateTime       @updatedAt
 }
@@ -61,6 +65,35 @@ model OauthAccount {
   @@unique([provider, providerAccountId])
   @@index([userId])
   @@map("OAuthAccount")
+}
+
+/// A short-lived, single-use handoff code used when a browser-based OAuth
+/// callback needs to return to the native app. Never store an access token in
+/// a deep-link URL.
+model AuthHandoff {
+  id        String    @id @default(cuid())
+  userId    String
+  codeHash  String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model AuthSession {
+  id               String   @id @default(cuid())
+  userId           String
+  sessionVersion   Int
+  refreshTokenHash String   @unique
+  expiresAt        DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }
 
 model Transaction {
@@ -364,4 +397,16 @@ model ChatMessage {
   user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, createdAt])
+}
+
+/// Shared rate-limit buckets used by production instances. The API falls
+/// back to an in-process map in tests/development so local development does
+/// not require a second service.
+model RateLimitBucket {
+  id        String   @id
+  count     Int      @default(0)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
 }

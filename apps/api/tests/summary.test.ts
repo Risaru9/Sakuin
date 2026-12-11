@@ -375,6 +375,7 @@ describe("Summary API", () => {
     const body = await parseJson<SummaryData>(response);
 
     expect(response.status).toBe(200);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(body.success).toBe(true);
     expect(body.message).toBe("Summary berhasil diambil");
 
@@ -646,9 +647,9 @@ describe("Summary API", () => {
 
     const body = await parseJson(response);
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
     expect(body.success).toBe(false);
-    expect(body.message).toBe("User tidak ditemukan");
+    expect(body.message).toBe("Sesi sudah tidak berlaku, silakan login kembali");
   });
 
   it("GET /api/summary gagal tanpa token", async () => {
@@ -659,6 +660,7 @@ describe("Summary API", () => {
     const body = await parseJson(response);
 
     expect(response.status).toBe(401);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
     expect(body.success).toBe(false);
     expect(body.message).toBe("Authorization header wajib diisi");
   });

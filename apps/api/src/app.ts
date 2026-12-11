@@ -141,6 +141,7 @@ function jsonError(
 ) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
+    "Cache-Control": "no-store",
     ...getSecurityHeaders()
   };
 

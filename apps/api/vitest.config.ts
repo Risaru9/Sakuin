@@ -68,6 +68,10 @@ function loadApiTestEnvironment(mode: string) {
   for (const envFile of envFiles) {
     loadEnvFile(resolve(apiRoot, envFile), loadedKeys);
   }
+
+  // .env is useful for local database credentials but must never make an
+  // integration test behave like development/production.
+  process.env.NODE_ENV = "test";
 }
 
 export default defineConfig(({ mode }) => {

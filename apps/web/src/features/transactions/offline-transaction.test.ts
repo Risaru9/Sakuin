@@ -227,6 +227,7 @@ describe("Offline Transaction Handling", () => {
     expect(apiRequest).toHaveBeenCalledWith("/api/transactions/bulk", {
       method: "POST",
       body: {
+        requestId: expect.any(String),
         transactions: [
           {
             categoryId: "cat-1",
@@ -267,6 +268,7 @@ describe("Offline Transaction Handling", () => {
     expect(apiRequest).toHaveBeenCalledWith("/api/transactions/bulk", {
       method: "POST",
       body: {
+        requestId: expect.any(String),
         transactions: [
           expect.objectContaining({ categoryId: "cat-1" })
         ]

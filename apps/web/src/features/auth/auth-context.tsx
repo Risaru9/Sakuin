@@ -6,11 +6,12 @@ import {
   type ReactNode
 } from "react";
 import { GoogleAuth } from "@codetrix-studio/capacitor-google-auth";
+import { googleLogout } from "@react-oauth/google";
 import {
+  getStoredRefreshToken,
   getStoredToken,
-  hasStoredToken,
   removeStoredToken,
-  setStoredToken,
+  setStoredSession,
   syncTokenToServiceWorker,
   getCachedUser,
   setCachedUser,
@@ -27,6 +28,7 @@ import {
   getCurrentUser,
   googleLoginUser,
   loginUser,
+  logoutUser as revokeSession,
   registerUser
 } from "./auth.service";
 import type {
@@ -55,8 +57,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [isInitializing, setIsInitializing] = useState(true);
 
   async function refreshUser() {
+    const token = getStoredToken();
+    if (!token) return;
+
+    const refreshToken = getStoredRefreshToken();
     const currentUser = await getCurrentUser();
+    const sameSession = refreshToken
+      ? getStoredRefreshToken() === refreshToken
+      : getStoredToken() === token;
+    if (!sameSession) return;
+
     setUser(currentUser);
+    setCachedUser(currentUser);
   }
 
   function updateAuthUser(input: Partial<AuthUser>) {
@@ -75,32 +87,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   async function login(input: LoginInput) {
     const result = await loginUser(input);
 
-    setStoredToken(result.token);
+    setStoredSession(result);
     setUser(result.user);
-    setCachedUser(result.user);
-    syncTokenToServiceWorker(result.token);
   }
 
   async function register(input: RegisterInput) {
     const result = await registerUser(input);
 
-    setStoredToken(result.token);
+    setStoredSession(result);
     setUser(result.user);
-    setCachedUser(result.user);
-    syncTokenToServiceWorker(result.token);
   }
 
   async function loginWithGoogle(input: GoogleLoginInput) {
     const result = await googleLoginUser(input);
 
-    setStoredToken(result.token);
+    setStoredSession(result);
     setUser(result.user);
-    setCachedUser(result.user);
-    syncTokenToServiceWorker(result.token);
   }
 
   function logout() {
-    GoogleAuth.signOut().catch((err) => console.error("Google signOut error:", err));
+    void revokeSession().catch(() => {
+      // Local cleanup still runs if the network is unavailable.
+    });
+    if (isNativePlatform()) {
+      GoogleAuth.signOut().catch((err) => console.error("Google signOut error:", err));
+    } else {
+      googleLogout();
+    }
     removeStoredToken();
     removeCachedUser();
     setUser(null);
@@ -122,17 +135,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsInitializing(false);
     }
 
-    getCurrentUser()
-      .then((currentUser) => {
-        setUser(currentUser);
-        setCachedUser(currentUser);
-      })
-      .catch((error) => {
-        // Jangan hapus token jika terjadi error koneksi.
-        // Penghapusan token saat kadaluwarsa (401) sudah ditangani di api-client.
-        if (!cachedUser) {
-          setUser(null);
-        }
+    refreshUser()
+      .catch(() => {
+        // api-client menangani sesi yang telah berakhir. Saat offline, pertahankan profil terakhir.
       })
       .finally(() => {
         setIsInitializing(false);

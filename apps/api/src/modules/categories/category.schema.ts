@@ -66,7 +66,7 @@ export const setCategoryLimitSchema = z.object({
   limit: z.preprocess(
     (value) => (value === "" ? null : value),
     z
-      .number({ invalid_type_error: "Batas bulanan harus berupa angka" })
+      .number({ error: "Batas bulanan harus berupa angka" })
       .positive("Batas bulanan harus lebih dari 0")
       .max(999_999_999_999, "Batas bulanan terlalu besar")
       .nullable()

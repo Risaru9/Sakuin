@@ -50,7 +50,6 @@ export type GmailAutoSyncResponse = GmailSyncResponse & {
   failed: number;
   errors: Array<{
     connectionId: string;
-    emailAddress: string;
     message: string;
   }>;
 };

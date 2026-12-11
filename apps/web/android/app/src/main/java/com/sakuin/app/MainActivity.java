@@ -49,13 +49,13 @@ public class MainActivity extends BridgeActivity {
                     SharedPreferences sharedPref = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE);
                     SharedPreferences.Editor editor = sharedPref.edit();
                     String nextToken = token == null ? "" : token;
-                    if (!SakuStore.owner(nextToken).equals(SakuStore.owner(sharedPref.getString("jwt_token", "")))) {
+                    if (!SakuStore.owner(nextToken).equals(SakuStore.owner(SakuStore.token(MainActivity.this)))) {
                         editor.remove("glance").remove("glance_at").remove("pending_route");
                     }
                     editor.putBoolean("auth_expired", false);
-                    editor.putString("jwt_token", nextToken);
                     editor.putString("api_url", apiUrl);
                     editor.apply();
+                    SakuStore.setToken(MainActivity.this, nextToken);
 
                     SakuNotifications.scheduleWeekly(MainActivity.this);
                     SakuUpdate.scheduleCheck(MainActivity.this);
@@ -162,14 +162,21 @@ public class MainActivity extends BridgeActivity {
 
             webView.addJavascriptInterface(new Object() {
                 @JavascriptInterface
-                public String enqueueDownload(String url, String fileName, String mimeType, String authToken) {
+                public String enqueueDownload(String url, String fileName, String mimeType) {
                     try {
+                        String apiUrl = SakuStore.prefs(MainActivity.this).getString("api_url", "");
+                        if (!isAllowedApiUrl(url, apiUrl)) {
+                            return "{\"ok\":false,\"message\":\"URL download tidak diizinkan.\"}";
+                        }
+
+                        String token = SakuStore.token(MainActivity.this);
+                        if (token.isEmpty()) {
+                            return "{\"ok\":false,\"message\":\"Sesi telah berakhir, silakan login kembali.\"}";
+                        }
+
                         String safeFileName = sanitizeExportFileName(fileName);
                         DownloadManager.Request request = new DownloadManager.Request(Uri.parse(url));
-
-                        if (authToken != null && authToken.trim().length() > 0) {
-                            request.addRequestHeader("Authorization", "Bearer " + authToken.trim());
-                        }
+                        request.addRequestHeader("Authorization", "Bearer " + token);
 
                         request.setTitle(safeFileName);
                         request.setDescription("Laporan transaksi Sakuin sedang diunduh");
@@ -248,6 +255,23 @@ public class MainActivity extends BridgeActivity {
                 .replace("\"", "\\\"")
                 .replace("\n", "\\n")
                 .replace("\r", "\\r");
+    }
+
+    private boolean isAllowedApiUrl(String downloadUrl, String apiUrl) {
+        try {
+            Uri download = Uri.parse(downloadUrl);
+            Uri api = Uri.parse(apiUrl);
+            if (download.getHost() == null || api.getHost() == null) return false;
+            if (!download.getHost().equalsIgnoreCase(api.getHost())) return false;
+            if (download.getPort() != api.getPort()) return false;
+            if (!download.getScheme().equalsIgnoreCase(api.getScheme())) return false;
+            return "https".equalsIgnoreCase(download.getScheme())
+                    || ("http".equalsIgnoreCase(download.getScheme())
+                    && ("localhost".equalsIgnoreCase(download.getHost())
+                    || "127.0.0.1".equals(download.getHost())));
+        } catch (Exception ignored) {
+            return false;
+        }
     }
 
     private void handleWidgetIntent(Intent intent) {

@@ -3,11 +3,22 @@ import { getActiveAccountScope } from "./auth-storage";
 import type { CreateTransactionInput } from "../features/transactions/transaction.types";
 
 const OFFLINE_QUEUE_KEY = "sakuin_offline_transactions_queue";
+const MAX_OFFLINE_QUEUE_ITEMS = 100;
+const OFFLINE_QUEUE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export interface OfflineTransaction extends CreateTransactionInput {
   offlineId: string;
+  requestId?: string;
   queuedAt: string;
   ownerScope: string;
+}
+
+function createRequestId() {
+  if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
+    return crypto.randomUUID();
+  }
+
+  return `00000000-0000-4000-8000-${Date.now().toString(16).padStart(12, "0")}`;
 }
 
 function getOfflineQueueKey(ownerScope: string) {
@@ -22,7 +33,24 @@ export function getOfflineQueue(
 
   try {
     const queue = localStorage.getItem(getOfflineQueueKey(ownerScope));
-    return queue ? JSON.parse(queue) : [];
+    const parsed = queue ? (JSON.parse(queue) as Partial<OfflineTransaction>[]) : [];
+    const cutoff = Date.now() - OFFLINE_QUEUE_TTL_MS;
+    const normalized = parsed
+      .filter((transaction) => {
+        const queuedAt = Date.parse(transaction.queuedAt ?? "");
+        return Number.isFinite(queuedAt) && queuedAt >= cutoff;
+      })
+      .slice(-MAX_OFFLINE_QUEUE_ITEMS)
+      .map((transaction) => ({
+        ...transaction,
+        requestId: transaction.requestId ?? createRequestId()
+      })) as OfflineTransaction[];
+
+    if (normalized.length !== parsed.length || normalized.some((item, index) => item.requestId !== parsed[index]?.requestId)) {
+      localStorage.setItem(getOfflineQueueKey(ownerScope), JSON.stringify(normalized));
+    }
+
+    return normalized;
   } catch (e) {
     console.error("[OfflineQueue] Gagal mengambil antrean offline:", e);
     return [];
@@ -53,9 +81,14 @@ export function addToOfflineQueue(transaction: CreateTransactionInput) {
   }
 
   const queue = getOfflineQueue(ownerScope);
+  if (queue.length >= MAX_OFFLINE_QUEUE_ITEMS) {
+    throw new Error("Antrean offline penuh. Sambungkan perangkat ke internet terlebih dahulu.");
+  }
+
   const newTx: OfflineTransaction = {
     ...transaction,
     offlineId: `offline-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
+    requestId: createRequestId(),
     queuedAt: new Date().toISOString(),
     ownerScope
   };
@@ -84,7 +117,9 @@ export function removeFromOfflineQueue(offlineId: string) {
   return true;
 }
 
-export async function syncOfflineTransactions(): Promise<boolean> {
+let syncInFlight: Promise<boolean> | null = null;
+
+async function syncOfflineTransactionsInternal(): Promise<boolean> {
   const ownerScope = getActiveAccountScope();
 
   if (!ownerScope) return false;
@@ -98,34 +133,45 @@ export async function syncOfflineTransactions(): Promise<boolean> {
   console.log(`[OfflineQueue] Memulai sinkronisasi ${queue.length} transaksi offline ke server...`);
   
   try {
-    const payload = {
-      transactions: queue.map(({ categoryId, amount, type, note, date }) => ({
-        categoryId,
-        amount,
-        type,
-        note,
-        date
-      }))
-    };
+    const batchRequestId = queue[0].requestId ?? createRequestId();
+    const batchOfflineIds = new Set(queue.map((transaction) => transaction.offlineId));
+    const transactions = queue.map((transaction) => {
+      const payload = {
+        categoryId: transaction.categoryId,
+        amount: transaction.amount,
+        type: transaction.type,
+        date: transaction.date
+      };
+
+      return transaction.note === undefined
+        ? payload
+        : { ...payload, note: transaction.note };
+    });
 
     await apiRequest("/api/transactions/bulk", {
       method: "POST",
-      body: payload
+      body: {
+        requestId: batchRequestId,
+        transactions
+      }
     });
 
-    console.log("[OfflineQueue] Sinkronisasi transaksi offline berhasil!");
-    // Bersihkan antrean
+    const syncedCount = queue.length;
     saveOfflineQueue(
-      storedQueue.filter((transaction) => transaction.ownerScope !== ownerScope),
+      getOfflineQueue(ownerScope).filter(
+        (item) => !batchOfflineIds.has(item.offlineId)
+      ),
       ownerScope
     );
+
+    console.log(`[OfflineQueue] Sinkronisasi ${syncedCount} transaksi offline berhasil!`);
     // Trigger refresh transaksi
     window.dispatchEvent(new Event("sakuin:transaction-added"));
     
     // Tampilkan notifikasi toast jika didukung
     window.dispatchEvent(new CustomEvent("sakuin-toast", {
       detail: {
-        message: `${queue.length} transaksi offline berhasil disinkronkan!`,
+        message: `${syncedCount} transaksi offline berhasil disinkronkan!`,
         type: "success"
       }
     }));
@@ -134,6 +180,16 @@ export async function syncOfflineTransactions(): Promise<boolean> {
     console.error("[OfflineQueue] Gagal sinkronisasi transaksi offline:", error);
     return false;
   }
+}
+
+export function syncOfflineTransactions(): Promise<boolean> {
+  if (!syncInFlight) {
+    syncInFlight = syncOfflineTransactionsInternal().finally(() => {
+      syncInFlight = null;
+    });
+  }
+
+  return syncInFlight;
 }
 
 export function hasLegacyOfflineQueue() {

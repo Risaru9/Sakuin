@@ -16,13 +16,13 @@ Rencana ini dibuat untuk:
 
 ## Keputusan Saat Ini
 
-Untuk tahap sekarang:
+Status implementasi saat ini:
 
 ```txt
-Jangan membuat self-service deletion penuh dulu.
-Jangan menjalankan delete production secara manual.
-Jangan menambahkan endpoint destructive sebelum test non-production selesai.
-Gunakan request-based deletion sebagai alur user-facing awal.
+Backend preview dan deletion transactional sudah tersedia.
+Jangan menjalankan delete production secara manual tanpa verifikasi dan backup.
+Jalur user-facing publik tetap request-based melalui support sampai test
+non-production dan UX konfirmasi self-service selesai.
 ```
 
 Alasan:
@@ -194,31 +194,33 @@ deleteUserAccountAfterVerifiedRequest(userId)
 
 Jangan menerima `userId` dari body request frontend untuk menentukan target deletion. Gunakan `userId` dari token/session atau proses support internal yang tervalidasi.
 
-## Endpoint Recommendation
+## Endpoint yang Tersedia
 
-Untuk self-service di masa depan:
+Endpoint berikut sudah tersedia di bawah route protected:
 
 ```txt
 GET    /api/users/account-deletion/preview
 DELETE /api/users/account
 ```
 
-Syarat sebelum endpoint aktif:
+Guarantee endpoint:
 
 ```txt
-[ ] User harus login.
-[ ] User harus konfirmasi ulang.
-[ ] Password re-auth atau email confirmation dipertimbangkan.
-[ ] Endpoint rate-limited.
-[ ] Audit event aman dicatat.
-[ ] Response tidak mengandung data sensitif.
+[x] User harus login.
+[x] Target user selalu berasal dari token, bukan body request.
+[x] User harus mengirim confirmation literal.
+[x] Endpoint berada di bawah general API rate limit.
+[x] Response tidak mengandung data transaksi.
+[ ] Password re-auth atau email confirmation tambahan.
+[ ] Test deletion di database non-production.
 ```
 
 Untuk tahap support manual:
 
 ```txt
-Jangan expose endpoint deletion publik dulu.
-Gunakan service internal atau script terkontrol setelah SOP dan test matang.
+Halaman publik tetap memakai support request sampai UX dan test deletion
+self-service selesai. Endpoint API tidak boleh dipanggil dari proses support
+tanpa preview dan verifikasi kepemilikan.
 ```
 
 ## Test Scenarios
@@ -284,9 +286,10 @@ Jika suatu saat deletion production harus dilakukan manual:
 [x] Link dari Profile tersedia
 [x] SOP support tersedia
 [x] Technical deletion plan tersedia
-[ ] Preview service tersedia
-[ ] Deletion service tersedia
+[x] Preview service tersedia
+[x] Deletion service tersedia
 [ ] Non-production deletion test tersedia
+[ ] Self-service deletion UI tersedia
 [ ] Production deletion automation tersedia
 ```
 
@@ -295,9 +298,9 @@ Jika suatu saat deletion production harus dilakukan manual:
 Langkah berikutnya yang paling aman:
 
 ```txt
-1. Buat test backend untuk account deletion preview di database non-production.
-2. Buat service preview count tanpa delete.
-3. Setelah preview stabil, buat deletion service dengan transaction.
-4. Uji semua skenario deletion di non-production.
-5. Baru pertimbangkan self-service atau admin-assisted deletion.
+1. Buat test backend untuk preview dan deletion di database non-production.
+2. Uji user tanpa data, custom category, goal, reminder, OAuth, dan push subscription.
+3. Tambahkan UX konfirmasi self-service jika jalur ini akan diaktifkan.
+4. Jalankan smoke test setelah migration dan deploy staging.
+5. Pertahankan request-based support flow sebagai fallback operasional.
 ```

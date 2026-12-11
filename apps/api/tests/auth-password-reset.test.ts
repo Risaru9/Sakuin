@@ -19,6 +19,7 @@ type ApiResponse<T = unknown> = {
 
 type AuthData = {
   token: string;
+  refreshToken: string;
   user: {
     id: string;
     name: string;
@@ -112,12 +113,11 @@ describe("Password Reset API", () => {
       email
     });
 
-    await requestPasswordReset(
-      {
-        email
-      },
-      createCapturingEmailSender(capturedEmails)
-    );
+    const sendEmail = createCapturingEmailSender(capturedEmails);
+    await Promise.all([
+      requestPasswordReset({ email }, sendEmail),
+      requestPasswordReset({ email }, sendEmail)
+    ]);
 
     expect(capturedEmails).toHaveLength(1);
     expect(capturedEmails[0].to).toBe(email);
@@ -142,7 +142,7 @@ describe("Password Reset API", () => {
     const email = `reset-success-${testRunId}@example.com`;
     const capturedEmails: PasswordResetEmailInput[] = [];
 
-    await registerPasswordUser({
+    const oldSession = await registerPasswordUser({
       name: "Reset Success User",
       email,
       password: "Password123"
@@ -157,10 +157,26 @@ describe("Password Reset API", () => {
 
     const token = capturedEmails[0].token;
 
-    await resetPassword({
-      token,
-      password: "NewPassword123"
+    const resetInput = { token, password: "NewPassword123" };
+    const resets = await Promise.allSettled([
+      resetPassword(resetInput),
+      resetPassword(resetInput)
+    ]);
+    expect(resets.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+    expect(resets.find((result) => result.status === "rejected")).toMatchObject({
+      reason: { statusCode: 400 }
     });
+
+    const oldAccess = await app.request("/api/auth/me", {
+      headers: { Authorization: `Bearer ${oldSession.token}` }
+    });
+    expect(oldAccess.status).toBe(401);
+    const oldRefresh = await app.request("/api/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken: oldSession.refreshToken })
+    });
+    expect(oldRefresh.status).toBe(401);
 
     const loginResult = await loginUser({
       email,

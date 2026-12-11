@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "../../db/prisma.js";
 import { HttpError } from "../../utils/http-error.js";
 import type {
+  AccountDeletionPreview,
   UpdateUserProfileInput,
   UserProfileResponse
 } from "./user.types.js";
@@ -90,4 +91,71 @@ export async function updateUserProfile(
 
   invalidateCachedFinancialContext(userId);
   return mapUserProfileToResponse(user);
+}
+
+export async function previewAccountDeletion(
+  userId: string
+): Promise<AccountDeletionPreview> {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true }
+  });
+
+  if (!user) {
+    throw new HttpError("User tidak ditemukan", 404);
+  }
+
+  const [transactions, goals, categories, emailConnections, emailImports, chatMessages] =
+    await Promise.all([
+      prisma.transaction.count({ where: { userId } }),
+      prisma.goal.count({ where: { userId } }),
+      prisma.category.count({ where: { userId } }),
+      prisma.emailConnection.count({ where: { userId } }),
+      prisma.emailTransactionImport.count({ where: { userId } }),
+      prisma.chatMessage.count({ where: { userId } })
+    ]);
+
+  return {
+    email: user.email,
+    counts: {
+      transactions,
+      goals,
+      categories,
+      emailConnections,
+      emailImports,
+      chatMessages
+    }
+  };
+}
+
+export async function deleteUserAccount(userId: string) {
+  await prisma.$transaction(async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: { id: true }
+    });
+
+    if (!user) {
+      throw new HttpError("User tidak ditemukan", 404);
+    }
+
+    await tx.chatMessage.deleteMany({ where: { userId } });
+    await tx.emailTransactionImport.deleteMany({ where: { userId } });
+    await tx.emailConnection.deleteMany({ where: { userId } });
+    await tx.recurringRuleRun.deleteMany({ where: { userId } });
+    await tx.recurringRule.deleteMany({ where: { userId } });
+    await tx.goalHistory.deleteMany({ where: { goal: { userId } } });
+    await tx.goal.deleteMany({ where: { userId } });
+    await tx.transaction.deleteMany({ where: { userId } });
+    await tx.accountTransfer.deleteMany({ where: { userId } });
+    await tx.account.deleteMany({ where: { userId } });
+    await tx.categoryBudget.deleteMany({ where: { userId } });
+    await tx.category.deleteMany({ where: { userId } });
+    await tx.pushSubscription.deleteMany({ where: { userId } });
+    await tx.reminderPreference.deleteMany({ where: { userId } });
+    await tx.oauthAccount.deleteMany({ where: { userId } });
+    await tx.authHandoff.deleteMany({ where: { userId } });
+    await tx.auditLog.deleteMany({ where: { actorUserId: userId } });
+    await tx.user.delete({ where: { id: userId } });
+  });
 }

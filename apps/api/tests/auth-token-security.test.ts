@@ -219,9 +219,9 @@ describe("Auth token security", () => {
 
     const body = await parseJson(response);
 
-    expect(response.status).toBe(404);
+    expect(response.status).toBe(401);
     expect(body.success).toBe(false);
-    expect(body.message).toBe("User tidak ditemukan");
+    expect(body.message).toBe("Sesi sudah tidak berlaku, silakan login kembali");
   });
 
   it("Register dengan password lemah ditolak", async () => {

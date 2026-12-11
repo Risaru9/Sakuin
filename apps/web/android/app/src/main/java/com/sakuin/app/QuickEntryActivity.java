@@ -50,7 +50,7 @@ public class QuickEntryActivity extends AppCompatActivity {
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        entryOwner = SakuStore.owner(SakuStore.prefs(this).getString("jwt_token", ""));
+        entryOwner = SakuStore.owner(SakuStore.token(this));
         body = ResourcesCompat.getFont(this, R.font.nunito_extrabold);
         heading = ResourcesCompat.getFont(this, R.font.fredoka_semibold);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
@@ -112,7 +112,7 @@ public class QuickEntryActivity extends AppCompatActivity {
     }
     private void save() {
         String raw = input.getText().toString().trim(); if (saving || raw.isEmpty()) return;
-        if (!entryOwner.equals(SakuStore.owner(SakuStore.prefs(this).getString("jwt_token", "")))) { requireLogin(); return; }
+        if (!entryOwner.equals(SakuStore.owner(SakuStore.token(this)))) { requireLogin(); return; }
         saving = true; save.setEnabled(false); input.setEnabled(false); hint.setVisibility(View.VISIBLE); hint.setText("Menyimpan…");
         final JSONObject entry;
         try {
@@ -122,7 +122,7 @@ public class QuickEntryActivity extends AppCompatActivity {
         final Context app = getApplicationContext();
         final String queueKey = SakuStore.queueKey(app);
         SakuStore.IO.execute(() -> {
-            if (!entryOwner.equals(SakuStore.owner(SakuStore.prefs(app).getString("jwt_token", "")))) {
+            if (!entryOwner.equals(SakuStore.owner(SakuStore.token(app)))) {
                 runOnUiThread(() -> { saving = false; requireLogin(); }); return;
             }
             SakuStore.flush(app);

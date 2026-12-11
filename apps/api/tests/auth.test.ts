@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { app } from "../src/app.js";
 import { prisma } from "../src/db/prisma.js";
 
@@ -138,5 +138,58 @@ describe("Auth API", () => {
     expect(body.success).toBe(true);
     expect(body.data.email).toBe(testEmail);
     expect(body.data.passwordHash).toBeUndefined();
+  });
+
+  it("memperbarui access token setelah 24 jam dan mencabut hanya sesi yang keluar", async () => {
+    const login = () => app.request("/api/auth/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: testEmail, password: testPassword })
+    });
+    const me = (accessToken: string) => app.request("/api/auth/me", {
+      headers: { Authorization: `Bearer ${accessToken}` }
+    });
+    const refresh = (refreshToken: string, method = "POST") => app.request("/api/auth/refresh", {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refreshToken })
+    });
+
+    const first = (await readJson(await login())).data;
+    const second = (await readJson(await login())).data;
+    const dayMs = 24 * 60 * 60 * 1000;
+    const loginTime = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(loginTime + dayMs + 1000);
+      expect((await me(first.token)).status).toBe(401);
+      const renewedFirst = await refresh(first.refreshToken);
+      expect(renewedFirst.status).toBe(200);
+      expect(renewedFirst.headers.get("Cache-Control")).toBe("no-store");
+      const firstAccessToken = (await readJson(renewedFirst)).data.token;
+      expect((await me(firstAccessToken)).status).toBe(200);
+
+      expect((await refresh(first.refreshToken, "DELETE")).status).toBe(200);
+      expect((await refresh(first.refreshToken)).status).toBe(401);
+      expect((await me(firstAccessToken)).status).toBe(401);
+      expect((await refresh(second.refreshToken)).status).toBe(200);
+
+      vi.setSystemTime(loginTime + 30 * dayMs + 1000);
+      expect((await refresh(second.refreshToken)).status).toBe(401);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("mengembalikan kesalahan server ketika database gagal memeriksa sesi", async () => {
+    const lookup = vi.spyOn(prisma.user, "findUnique").mockRejectedValueOnce(new Error("Database unavailable"));
+    try {
+      const response = await app.request("/api/auth/me", {
+        headers: { Authorization: `Bearer ${token}` }
+      });
+      expect(response.status).toBe(500);
+    } finally {
+      lookup.mockRestore();
+    }
   });
 });

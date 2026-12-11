@@ -66,27 +66,53 @@ export function requestSizeLimitMiddleware(
 
     const contentLength = c.req.header("content-length");
 
-    if (!contentLength) {
-      await next();
-      return;
+    const parsedContentLength = contentLength ? Number(contentLength) : null;
+    const requestBytes =
+      parsedContentLength !== null &&
+      Number.isFinite(parsedContentLength) &&
+      parsedContentLength >= 0
+        ? parsedContentLength
+        : null;
+
+    if (requestBytes !== null && requestBytes > maxBytes) {
+      return c.json(
+        {
+          success: false,
+          message: `Ukuran request terlalu besar. Maksimal ${formatMegabytes(
+            maxBytes
+          )}.`,
+          errors: null
+        },
+        413
+      );
     }
 
-    const requestBytes = Number(contentLength);
-
-    if (!Number.isFinite(requestBytes) || requestBytes <= maxBytes) {
-      await next();
-      return;
+    // A client can omit Content-Length and send chunked data. Inspect a clone
+    // so the original request body remains available to Hono's JSON parser.
+    if (requestBytes === null && c.req.raw.body) {
+      const clone = c.req.raw.clone();
+      const reader = clone.body?.getReader();
+      if (reader) {
+        let total = 0;
+        while (true) {
+          const chunk = await reader.read();
+          if (chunk.done) break;
+          total += chunk.value.byteLength;
+          if (total > maxBytes) {
+            await reader.cancel();
+            return c.json(
+              {
+                success: false,
+                message: `Ukuran request terlalu besar. Maksimal ${formatMegabytes(maxBytes)}.`,
+                errors: null
+              },
+              413
+            );
+          }
+        }
+      }
     }
 
-    return c.json(
-      {
-        success: false,
-        message: `Ukuran request terlalu besar. Maksimal ${formatMegabytes(
-          maxBytes
-        )}.`,
-        errors: null
-      },
-      413
-    );
+    await next();
   };
 }

@@ -16,10 +16,86 @@ import java.text.NumberFormat;
 import java.util.*;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
 
 final class SakuStore {
     static final ExecutorService IO = Executors.newSingleThreadExecutor();
+    private static final String KEYSTORE = "AndroidKeyStore";
+    private static final String TOKEN_KEY_ALIAS = "sakuin_auth_token_v1";
+    private static final String TOKEN_CIPHERTEXT = "jwt_token_ciphertext";
+    private static final String TOKEN_IV = "jwt_token_iv";
     static SharedPreferences prefs(Context c) { return c.getSharedPreferences("SakuinWidgetPref", Context.MODE_PRIVATE); }
+
+    private static SecretKey tokenKey() throws Exception {
+        java.security.KeyStore store = java.security.KeyStore.getInstance(KEYSTORE);
+        store.load(null);
+        if (store.containsAlias(TOKEN_KEY_ALIAS)) {
+            return ((SecretKey) store.getKey(TOKEN_KEY_ALIAS, null));
+        }
+
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
+        generator.init(new KeyGenParameterSpec.Builder(
+                TOKEN_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setRandomizedEncryptionRequired(true)
+                .build());
+        return generator.generateKey();
+    }
+
+    static String token(Context c) {
+        SharedPreferences p = prefs(c);
+        String encrypted = p.getString(TOKEN_CIPHERTEXT, "");
+        String iv = p.getString(TOKEN_IV, "");
+
+        try {
+            if (!encrypted.isEmpty() && !iv.isEmpty()) {
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, tokenKey(), new GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)));
+                return new String(cipher.doFinal(Base64.decode(encrypted, Base64.NO_WRAP)), StandardCharsets.UTF_8);
+            }
+
+            // Migrate tokens written by older builds once, then remove plaintext.
+            String legacy = p.getString("jwt_token", "");
+            if (!legacy.isEmpty()) {
+                setToken(c, legacy);
+                return legacy;
+            }
+        } catch (Exception ignored) {
+            // A missing/reset Android Keystore key must behave like a logged-out state.
+        }
+
+        return "";
+    }
+
+    static void setToken(Context c, String token) {
+        SharedPreferences.Editor editor = prefs(c).edit().remove("jwt_token");
+        if (token == null || token.isEmpty()) {
+            editor.remove(TOKEN_CIPHERTEXT).remove(TOKEN_IV).apply();
+            return;
+        }
+
+        try {
+            byte[] iv = new byte[12];
+            new java.security.SecureRandom().nextBytes(iv);
+            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+            cipher.init(Cipher.ENCRYPT_MODE, tokenKey(), new GCMParameterSpec(128, iv));
+            byte[] ciphertext = cipher.doFinal(token.getBytes(StandardCharsets.UTF_8));
+            editor.putString(TOKEN_CIPHERTEXT, Base64.encodeToString(ciphertext, Base64.NO_WRAP));
+            editor.putString(TOKEN_IV, Base64.encodeToString(iv, Base64.NO_WRAP));
+            editor.apply();
+        } catch (Exception ignored) {
+            // Do not fall back to plaintext storage.
+            editor.remove(TOKEN_CIPHERTEXT).remove(TOKEN_IV).apply();
+        }
+    }
     static String today() { return new SimpleDateFormat("yyyy-MM-dd", Locale.US).format(new Date()); }
     static int offset() { return -TimeZone.getDefault().getOffset(System.currentTimeMillis()) / 60000; }
     static String number(double value) {
@@ -33,8 +109,8 @@ final class SakuStore {
             return json.optString("sub", json.optString("userId", token));
         } catch (Exception e) { return token == null ? "" : token; }
     }
-    static String queueKey(Context c) { return "quick_queue_" + owner(prefs(c).getString("jwt_token", "")); }
-    static boolean loggedIn(Context c) { return !prefs(c).getString("jwt_token", "").isEmpty(); }
+    static String queueKey(Context c) { return "quick_queue_" + owner(token(c)); }
+    static boolean loggedIn(Context c) { return !token(c).isEmpty(); }
     static final class Reply {
         final int code; final JSONObject json;
         Reply(int code, JSONObject json) { this.code = code; this.json = json; }
@@ -42,7 +118,7 @@ final class SakuStore {
     }
     static Reply request(Context c, String path, JSONObject body) throws Exception {
         SharedPreferences p = prefs(c);
-        String token = p.getString("jwt_token", "");
+        String token = token(c);
         String base = p.getString("api_url", "").replaceAll("/+$", "");
         if (token.isEmpty() || base.isEmpty()) return new Reply(401, new JSONObject());
         HttpURLConnection conn = (HttpURLConnection) new URL(base + path).openConnection();
@@ -63,17 +139,17 @@ final class SakuStore {
             }
             JSONObject json;
             try { json = new JSONObject(raw.toString()); } catch (Exception e) { json = new JSONObject(); }
-            if (!owner(token).equals(owner(p.getString("jwt_token", "")))) return new Reply(409, new JSONObject().put("message", "Akun berubah. Buka Sakuin untuk memeriksa catatan."));
+            if (!owner(token).equals(owner(token(c)))) return new Reply(409, new JSONObject().put("message", "Akun berubah. Buka Sakuin untuk memeriksa catatan."));
             return new Reply(code, json);
         } finally { conn.disconnect(); }
     }
     static JSONObject glance(Context c) {
         SharedPreferences p = prefs(c);
-        String token = p.getString("jwt_token", "");
+        String token = token(c);
         if (token.isEmpty()) return null;
         try {
             Reply reply = request(c, "/api/summary/glance?date=" + today() + "&tz=" + offset(), null);
-            if (!token.equals(p.getString("jwt_token", ""))) return null;
+            if (!token.equals(token(c))) return null;
             if (reply.code == 401) {
                 p.edit().remove("glance").remove("glance_at").putBoolean("auth_expired", true).apply(); return null;
             }

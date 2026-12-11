@@ -40,12 +40,21 @@ export function ResetPasswordPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const redirectTimeoutRef = useRef<number | null>(null);
-  const token = searchParams.get("token")?.trim() ?? "";
+  const token =
+    searchParams.get("token")?.trim() ??
+    new URLSearchParams(window.location.hash.replace(/^#/, "")).get("token")?.trim() ??
+    "";
   const hasToken = token.length > 0;
   const [form, setForm] = useState({ password: "", confirmPassword: "" });
   const [error, setError] = useState<string | null>(hasToken ? null : INVALID_LINK_MESSAGE);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  useEffect(() => {
+    if (window.location.search || window.location.hash) {
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
