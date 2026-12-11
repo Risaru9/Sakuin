@@ -19,15 +19,17 @@ export function DayHeader({ label, trailing }: { label: string; trailing?: strin
 }
 
 function describeDayTotal(group: Pick<DayGroup, "expense" | "income">) {
-  if (group.expense > 0) {
-    return `Keluar ${formatPlainAmount(group.expense)}`;
-  }
+  const parts: string[] = [];
 
   if (group.income > 0) {
-    return `Masuk ${formatPlainAmount(group.income)}`;
+    parts.push(`Masuk ${formatPlainAmount(group.income)}`);
   }
 
-  return undefined;
+  if (group.expense > 0) {
+    parts.push(`Keluar ${formatPlainAmount(group.expense)}`);
+  }
+
+  return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
 type TransactionRowProps = {

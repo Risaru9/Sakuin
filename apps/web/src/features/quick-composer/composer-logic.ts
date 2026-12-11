@@ -59,10 +59,17 @@ function applyOverrides(
     category = pickFallbackCategory(categories, type) ?? undefined;
   }
 
+  // Quick-category entries typed as bare amounts ("18rb") fall back to the chosen category name.
+  const note =
+    allowCategoryOverride && overrides.categoryId && draft.note === "Transaksi cepat" && category
+      ? category.name
+      : draft.note;
+
   return {
     ...draft,
     type,
     date: dateKey,
+    note,
     categoryId: category?.id ?? draft.categoryId,
     categoryName: category?.name ?? draft.categoryName
   };
@@ -86,7 +93,7 @@ export function buildComposerGuess({
   const parsed = parseQuickTransactionInput({
     input,
     categories,
-    defaultDate: overrides.dateKey ?? todayKey
+    defaultDate: todayKey
   });
 
   if (parsed.drafts.length === 0) {

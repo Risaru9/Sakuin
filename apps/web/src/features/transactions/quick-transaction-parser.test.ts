@@ -111,4 +111,13 @@ describe("parseQuickTransactionInput", () => {
       { sourceText: "beli sesuatu", reason: "Nominal tidak ditemukan atau tidak valid." }
     ]);
   });
+
+  it.each([
+    ["kemarin kopi 18rb", "2026-09-16", "kopi", "18000"],
+    ["kemarin lusa bensin 30rb", "2026-09-15", "bensin", "30000"],
+    ["2 hari lalu parkir 5rb", "2026-09-15", "parkir", "5000"],
+    ["tadi pagi sarapan 15rb", "2026-09-17", "sarapan", "15000"]
+  ])("membaca tanggal natural pada %s", (input, date, note, amount) => {
+    expect(single(input)).toMatchObject({ date, note, amount });
+  });
 });

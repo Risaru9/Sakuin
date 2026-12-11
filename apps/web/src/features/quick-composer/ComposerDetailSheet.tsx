@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { BottomSheet, SegmentedControl, StickerButton } from "../../components/saku";
+import { BottomSheet, CategoryBadge, SegmentedControl, StickerButton } from "../../components/saku";
 import { CategoryPickerGrid } from "../categories/CategoryPickerGrid";
 import type { Category } from "../categories/category.types";
 import { NewCategorySheet } from "../categories/NewCategorySheet";
@@ -66,9 +66,29 @@ export function ComposerDetailSheet({
         />
 
         {guess.isMultiple ? (
-          <p className="mt-3 rounded-2xl bg-saku-bg px-3 py-2 text-xs font-bold text-saku-muted">
-            Kategori setiap transaksi ditebak sendiri-sendiri. Untuk mengubahnya, catat satu per satu.
-          </p>
+          <div className="mt-3 space-y-2">
+            <ul aria-label="Rincian transaksi" className="saku-line-thin divide-y divide-dashed divide-saku-dash rounded-2xl bg-saku-paper px-3">
+              {guess.drafts.map((draft) => {
+                const draftCategory = categories.find((item) => item.id === draft.categoryId);
+
+                return (
+                  <li className="flex items-center gap-2.5 py-2" key={draft.id}>
+                    <CategoryBadge icon={draftCategory?.icon} name={draft.categoryName} size={28} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-extrabold">{draft.note}</span>
+                      <span className="block truncate text-[11px] font-bold text-saku-muted">{draft.categoryName}</span>
+                    </span>
+                    <span className="shrink-0 font-saku-head text-sm font-semibold">
+                      {formatSignedAmount(draft.amount, draft.type)}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+            <p className="rounded-2xl bg-saku-bg px-3 py-2 text-xs font-bold text-saku-muted">
+              Kategori setiap transaksi ditebak otomatis. Untuk mengubah satu kategori saja, catat terpisah atau ubah setelah disimpan.
+            </p>
+          </div>
         ) : (
           <>
             <PickerLabel>Kategori</PickerLabel>

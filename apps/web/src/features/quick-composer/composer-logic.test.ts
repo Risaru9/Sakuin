@@ -88,6 +88,34 @@ describe("buildComposerGuess", () => {
       ["cat-transport", "2026-09-16"]
     ]);
   });
+
+  it("uses the chosen quick category name when only an amount is typed", () => {
+    const guess = buildComposerGuess({
+      input: "18rb",
+      categories,
+      todayKey,
+      overrides: { type: "EXPENSE", categoryId: "cat-food" }
+    });
+
+    expect(guess?.drafts[0]).toMatchObject({
+      categoryId: "cat-food",
+      note: "Makanan",
+      amount: "18000"
+    });
+  });
+
+  it("reads natural relative dates and lets manual date override win", () => {
+    const natural = buildComposerGuess({ input: "kemarin kopi 18rb", categories, todayKey });
+    expect(natural?.dateKey).toBe("2026-09-16");
+
+    const overridden = buildComposerGuess({
+      input: "kemarin kopi 18rb",
+      categories,
+      todayKey,
+      overrides: { dateKey: todayKey }
+    });
+    expect(overridden?.dateKey).toBe(todayKey);
+  });
 });
 
 describe("toCreateTransactionInputs", () => {

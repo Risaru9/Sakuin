@@ -1,5 +1,5 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
-import { ArrowLeftRight, CalendarDays, ChevronDown, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ChevronDown, Copy, Pencil, Trash2 } from "lucide-react";
 import {
   BottomSheet,
   CategoryBadge,
@@ -28,6 +28,7 @@ type EditTransactionSheetProps = {
   todayKey: string;
   onSave: (transaction: Transaction, edit: TransactionEdit) => void;
   onDelete: (transaction: Transaction) => void;
+  onDuplicate?: (transaction: Transaction) => void;
 };
 
 type Picker = "category" | "date" | "type";
@@ -122,7 +123,8 @@ function EditTransactionForm({
   categories,
   todayKey,
   onSave,
-  onDelete
+  onDelete,
+  onDuplicate
 }: Omit<EditTransactionSheetProps, "transaction" | "onClose"> & { transaction: Transaction }) {
   const nameId = useId();
   const amountId = useId();
@@ -268,6 +270,23 @@ function EditTransactionForm({
             onClick={() => togglePicker("type")}
             value={type === "INCOME" ? "Masuk" : "Keluar"}
           />
+          {onDuplicate ? (
+            <button
+              aria-label="Catat lagi untuk hari ini"
+              className="saku-line-thin saku-press flex min-h-[60px] items-center gap-2.5 rounded-[18px] bg-saku-paper px-2.5 py-2 text-left shadow-saku-xs focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30 disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={pending}
+              onClick={() => onDuplicate(transaction)}
+              type="button"
+            >
+              <IconBubble>
+                <Copy aria-hidden="true" className="size-4" strokeWidth={2.4} />
+              </IconBubble>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[11px] font-extrabold text-saku-muted">Catat lagi</span>
+                <span className="block truncate text-[13px] leading-tight font-black">Untuk hari ini</span>
+              </span>
+            </button>
+          ) : null}
         </div>
 
         {picker === "category" ? (

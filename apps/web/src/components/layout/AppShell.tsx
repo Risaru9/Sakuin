@@ -229,7 +229,7 @@ export function AppShell({
           {showQuickComposer ? (
             <>
               <div className="flex-1">{children}</div>
-              <div className="sticky bottom-[calc(var(--sakuin-mobile-nav-height)+0.5rem)] z-40 mx-auto mt-4 w-full max-w-xl lg:bottom-6">
+              <div className="sticky bottom-[var(--sakuin-mobile-nav-height)] z-40 mx-auto mt-4 w-full max-w-xl bg-gradient-to-t from-saku-bg from-85% to-transparent pt-3 pb-2 lg:bottom-0 lg:pb-6">
                 <QuickComposer />
               </div>
             </>

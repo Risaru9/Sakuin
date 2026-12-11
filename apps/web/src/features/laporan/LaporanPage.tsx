@@ -282,6 +282,10 @@ export function LaporanPage() {
           setEditing(null);
           actions.deleteTransaction(transaction);
         }}
+        onDuplicate={(transaction) => {
+          setEditing(null);
+          actions.duplicateTransaction(transaction);
+        }}
         onSave={(transaction, edit) => {
           setEditing(null);
           actions.updateTransaction(transaction, edit);

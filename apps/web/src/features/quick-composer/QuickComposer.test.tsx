@@ -279,4 +279,48 @@ describe("QuickComposer", () => {
     expect(screen.getByText("Server sedang sibuk")).toBeInTheDocument();
     expect(input).toHaveValue("kopi susu 18rb");
   });
+
+  it("offers quick amount chips after picking a quick category and saves with its name", async () => {
+    vi.mocked(createTransactionsBulk).mockResolvedValueOnce([
+      savedTransaction({ note: "Makanan", amount: "20000" })
+    ] as never);
+    const { user } = renderComposer();
+
+    await user.click(await screen.findByRole("button", { name: "Catat Makanan" }));
+    await user.click(screen.getByRole("button", { name: "Nominal 20rb" }));
+    await user.keyboard("{Enter}");
+
+    expect(createTransactionsBulk).toHaveBeenCalledWith({
+      transactions: [
+        expect.objectContaining({
+          categoryId: "cat-food",
+          amount: "20000",
+          note: "Makanan"
+        })
+      ]
+    });
+  });
+
+  it("allows pinning an income category in quick settings", async () => {
+    const { user } = renderComposer();
+
+    await user.click(await screen.findByRole("button", { name: "Atur tombol cepat" }));
+    const settings = await screen.findByRole("dialog", { name: "Atur tombol cepat" });
+    await user.click(within(settings).getByRole("button", { name: "Tombol cepat Gaji" }));
+    await user.click(within(settings).getByRole("button", { name: "Selesai" }));
+
+    expect(screen.getByRole("button", { name: "Catat Gaji" })).toBeInTheDocument();
+  });
+
+  it("lists parsed items in the detail sheet for multiple transactions", async () => {
+    const { user } = renderComposer();
+
+    await typeEntry(user, "kopi 18rb, parkir 5rb");
+    await user.click(screen.getByRole("button", { name: /hari ini/i }));
+
+    const sheet = await screen.findByRole("dialog", { name: "Detail catatan" });
+    const list = within(sheet).getByRole("list", { name: "Rincian transaksi" });
+    expect(within(list).getByText("kopi")).toBeInTheDocument();
+    expect(within(list).getByText("parkir")).toBeInTheDocument();
+  });
 });

@@ -16,6 +16,8 @@ import { getQuickCategoryIds, saveQuickCategoryIds } from "./quick-category-pref
 import { useQuickComposer } from "./use-quick-composer";
 import type { Category } from "../categories/category.types";
 
+const QUICK_AMOUNTS = ["10rb", "15rb", "20rb", "25rb", "50rb", "100rb"] as const;
+
 type QuickComposerProps = {
   className?: string;
 };
@@ -34,15 +36,15 @@ export function QuickComposer({ className }: QuickComposerProps) {
   const hintId = useId();
   const { guess, changeText } = composer;
   const quickCategories = useMemo(() => {
-    const expenses = composer.categories.filter((category) => category.type === "EXPENSE");
     const configured = savedQuickCategoryIds
-      .map((categoryId) => expenses.find((category) => category.id === categoryId))
+      .map((categoryId) => composer.categories.find((category) => category.id === categoryId))
       .filter((category): category is Category => Boolean(category));
 
     if (configured.length > 0) {
       return configured;
     }
 
+    const expenses = composer.categories.filter((category) => category.type === "EXPENSE");
     const preferred = ["makanan", "transportasi", "belanja", "tagihan"];
 
     return preferred
@@ -96,7 +98,7 @@ export function QuickComposer({ className }: QuickComposerProps) {
 
   function saveQuickSettings(categoryIds: string[]) {
     const validIds = categoryIds
-      .filter((categoryId) => composer.categories.some((category) => category.id === categoryId && category.type === "EXPENSE"))
+      .filter((categoryId) => composer.categories.some((category) => category.id === categoryId))
       .slice(0, 6);
 
     if (validIds.length === 0) {
@@ -168,6 +170,28 @@ export function QuickComposer({ className }: QuickComposerProps) {
               </StickerChip>
             ))}
           </div>
+          {selectedQuickCategory ? (
+            <div
+              aria-label="Nominal cepat"
+              className="mt-1.5 flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none] motion-safe:animate-saku-rise [&::-webkit-scrollbar]:hidden"
+              role="group"
+            >
+              {QUICK_AMOUNTS.map((amount) => (
+                <StickerChip
+                  aria-label={`Nominal ${amount}`}
+                  className="min-h-8 px-2.5 text-[11px]"
+                  key={amount}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    composer.changeText(amount);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  {amount}
+                </StickerChip>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : null}
 

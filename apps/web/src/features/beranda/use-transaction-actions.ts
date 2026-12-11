@@ -19,6 +19,7 @@ import {
   updateTransactionInListCaches,
   updateTransactionInSummaryCache
 } from "../transactions/transaction-cache";
+import { getTodayInputValue, toIsoDate } from "../transactions/transaction-date";
 import {
   createTransaction,
   deleteTransaction,
@@ -250,9 +251,90 @@ export function useTransactionActions({
     onSettled: () => markTransactionDerivedDataStale(queryClient)
   });
 
+  const undoDuplicateMutation = useMutation({
+    mutationFn: async (transaction: Transaction) => {
+      if (isPendingTransaction(transaction)) {
+        removeFromOfflineQueue(transaction.id);
+        return;
+      }
+
+      await deleteTransaction(transaction.id);
+    },
+
+    onMutate: (transaction) => {
+      removeTransactionFromListCaches(queryClient, transaction.id);
+      removeTransactionFromSummaryCache(queryClient, transaction);
+    },
+
+    onError: (error) => {
+      addToast({
+        variant: "error",
+        title: "Gagal membatalkan",
+        description: getErrorMessage(error)
+      });
+    },
+
+    onSettled: () => markTransactionDerivedDataStale(queryClient)
+  });
+
+  const duplicateMutation = useMutation({
+    mutationFn: (transaction: Transaction) =>
+      createTransaction({
+        ...toCreateInput(transaction),
+        date: toIsoDate(getTodayInputValue())
+      }),
+
+    onMutate: async (transaction) => {
+      const context = await snapshotCaches();
+      const now = new Date().toISOString();
+      const optimistic: Transaction = {
+        ...transaction,
+        id: `optimistic-dup-${Date.now()}`,
+        date: toIsoDate(getTodayInputValue()),
+        createdAt: now,
+        updatedAt: now
+      };
+
+      addTransactionToListCaches(queryClient, optimistic);
+      addTransactionToSummaryCache(queryClient, optimistic);
+
+      return { ...context, optimisticId: optimistic.id };
+    },
+
+    onSuccess: (saved, _transaction, context) => {
+      if (context?.optimisticId) {
+        removeTransactionFromListCaches(queryClient, context.optimisticId);
+      }
+
+      restoreSummaryCacheSnapshot(queryClient, context?.previousSummary);
+      addTransactionToListCaches(queryClient, saved);
+      addTransactionToSummaryCache(queryClient, saved);
+      showSnack({
+        title: `Yay, ${getTransactionName(saved).toLowerCase()} dicatat lagi!`,
+        detail: describeForSnack(saved),
+        mood: "wow",
+        actionLabel: "Batalkan",
+        onAction: () => undoDuplicateMutation.mutate(saved),
+        highlightIds: [saved.id]
+      });
+    },
+
+    onError: (error, _transaction, context) => {
+      restoreCaches(context);
+      addToast({
+        variant: "error",
+        title: "Catatan belum tercatat lagi",
+        description: getErrorMessage(error)
+      });
+    },
+
+    onSettled: () => markTransactionDerivedDataStale(queryClient)
+  });
+
   return {
     updateTransaction: (transaction: Transaction, edit: TransactionEdit) =>
       updateMutation.mutate({ transaction, edit }),
-    deleteTransaction: (transaction: Transaction) => deleteMutation.mutate(transaction)
+    deleteTransaction: (transaction: Transaction) => deleteMutation.mutate(transaction),
+    duplicateTransaction: (transaction: Transaction) => duplicateMutation.mutate(transaction)
   };
 }

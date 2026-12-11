@@ -912,6 +912,75 @@ function resolveDraftConfidence(
   return "medium";
 }
 
+function shiftIsoDateKey(dateKey: string, dayOffset: number) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey);
+
+  if (!match) {
+    return dateKey;
+  }
+
+  const shifted = new Date(
+    Number(match[1]),
+    Number(match[2]) - 1,
+    Number(match[3]) + dayOffset
+  );
+  const year = shifted.getFullYear();
+  const month = String(shifted.getMonth() + 1).padStart(2, "0");
+  const day = String(shifted.getDate()).padStart(2, "0");
+
+  return `${year}-${month}-${day}`;
+}
+
+function extractRelativeDate(sourceText: string, defaultDate: string) {
+  const rules: Array<{
+    pattern: RegExp;
+    offset: (match: RegExpMatchArray) => number | null;
+  }> = [
+    { pattern: /\b(?:kemarin\s+lusa|lusa\s+lalu)\b/i, offset: () => -2 },
+    {
+      pattern: /\b(\d{1,2})\s+hari\s+(?:yang\s+)?lalu\b/i,
+      offset: (match) => {
+        const days = Number(match[1]);
+        return days >= 1 && days <= 30 ? -days : null;
+      }
+    },
+    { pattern: /\bkemarin\b/i, offset: () => -1 },
+    {
+      pattern: /\b(?:hari\s+ini|tadi(?:\s+(?:pagi|siang|sore|malam))?)\b/i,
+      offset: () => 0
+    }
+  ];
+
+  for (const rule of rules) {
+    const match = sourceText.match(rule.pattern);
+
+    if (!match) {
+      continue;
+    }
+
+    const dayOffset = rule.offset(match);
+
+    if (dayOffset === null) {
+      continue;
+    }
+
+    const text = sourceText
+      .replace(rule.pattern, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return {
+      date: dayOffset === 0 ? defaultDate : shiftIsoDateKey(defaultDate, dayOffset),
+      text
+    };
+  }
+
+  return {
+    date: defaultDate,
+    text: sourceText
+  };
+}
+
 export function parseQuickTransactionInput({
   input,
   categories,
@@ -926,7 +995,9 @@ export function parseQuickTransactionInput({
   const skippedItems: QuickTransactionSkippedItem[] = [];
 
   sourceItems.forEach((sourceText, index) => {
-    const amountResult = extractAmount(sourceText);
+    const dateResult = extractRelativeDate(sourceText, defaultDate);
+    const cleanedSource = dateResult.text;
+    const amountResult = extractAmount(cleanedSource);
 
     if (!amountResult) {
       skippedItems.push({
@@ -936,9 +1007,9 @@ export function parseQuickTransactionInput({
       return;
     }
 
-    const directionResult = detectType(categories, sourceText);
+    const directionResult = detectType(categories, cleanedSource);
     const type = directionResult.type;
-    const categoryResult = resolveCategory(categories, type, sourceText);
+    const categoryResult = resolveCategory(categories, type, cleanedSource);
 
     if (!categoryResult.category) {
       skippedItems.push({
@@ -949,7 +1020,7 @@ export function parseQuickTransactionInput({
     }
 
     const note = cleanNote(
-      sourceText,
+      cleanedSource,
       amountResult.amountIndex,
       amountResult.tokenEndIndex
     );
@@ -971,7 +1042,7 @@ export function parseQuickTransactionInput({
       amount: toAmountInputValue(amountResult.amount),
       categoryId: categoryResult.category.id,
       categoryName: categoryResult.category.name,
-      date: defaultDate,
+      date: dateResult.date,
       note,
       confidence,
       warning,

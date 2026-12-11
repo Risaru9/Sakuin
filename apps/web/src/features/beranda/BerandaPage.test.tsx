@@ -342,4 +342,44 @@ describe("BerandaPage", () => {
 
     expect(screen.getByTestId("location")).toHaveTextContent("/cari?bulan=2026-08");
   });
+
+  it("shows both income and expense totals when a day has mixed entries", async () => {
+    serverTransactions.push(
+      tx("tx-bonus", "Bonus harian", 50000, localIso(9, 16), {
+        type: "INCOME",
+        categoryId: "cat-salary",
+        category: { id: "cat-salary", name: "Gaji", type: "INCOME", icon: "wallet", color: null }
+      })
+    );
+    renderBeranda();
+
+    const today = await screen.findByRole("region", { name: "Hari ini" });
+    expect(within(today).getByText("Masuk 50.000 · Keluar 48.000")).toBeInTheDocument();
+  });
+
+  it("duplicates an entry for today from the edit sheet and supports Batalkan", async () => {
+    vi.mocked(createTransaction).mockImplementation(async (input) =>
+      tx("tx-coffee-dup", input.note ?? "", Number(input.amount), input.date)
+    );
+    vi.mocked(deleteTransaction).mockResolvedValue({} as never);
+    const { user } = renderBeranda();
+
+    await user.click(await rowButton(/^Kopi susu, Makanan/));
+    const sheet = await screen.findByRole("dialog", { name: "Ubah catatan" });
+    await user.click(within(sheet).getByRole("button", { name: "Catat lagi untuk hari ini" }));
+
+    await waitFor(() =>
+      expect(createTransaction).toHaveBeenCalledWith({
+        type: "EXPENSE",
+        amount: "18000",
+        categoryId: "cat-food",
+        date: localIso(9, 16),
+        note: "Kopi susu"
+      })
+    );
+    expect(await screen.findByText("Yay, kopi susu dicatat lagi!")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Batalkan" }));
+    await waitFor(() => expect(deleteTransaction).toHaveBeenCalledWith("tx-coffee-dup"));
+  });
 });

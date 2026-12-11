@@ -1,4 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { showSnack } from "../../components/saku";
 import { useToast } from "../../components/toast/ToastProvider";
@@ -7,6 +8,7 @@ import { removeFromOfflineQueue } from "../../lib/offline-queue";
 import { getSakuNotificationPrefs, showBudgetAlerts } from "../../lib/saku-notifications";
 import { isNativePlatform } from "../../lib/transaction-reminder";
 import { queryKeys } from "../../lib/query-keys";
+import { formatMonthLabel, parseMonthKey, transactionDateKey } from "../beranda/beranda-data";
 import { markTodayReviewed } from "../reminders/daily-review-completion";
 import { buildOptimisticTransactionsFromDrafts } from "../transactions/optimistic-drafts";
 import type { QuickTransactionDraft } from "../transactions/quick-transaction-parser";
@@ -57,7 +59,11 @@ function isOfflineTransaction(transaction: Transaction) {
   return transaction.id.startsWith("offline-");
 }
 
-function buildSavedMessage(saved: Transaction[], drafts: QuickTransactionDraft[]): SavedMessage {
+function buildSavedMessage(
+  saved: Transaction[],
+  drafts: QuickTransactionDraft[],
+  viewedMonthKey: string | null
+): SavedMessage {
   const offline = saved.some(isOfflineTransaction);
 
   if (offline) {
@@ -68,12 +74,19 @@ function buildSavedMessage(saved: Transaction[], drafts: QuickTransactionDraft[]
     };
   }
 
+  const savedMonthKey = saved[0] ? transactionDateKey(saved[0]).slice(0, 7) : null;
+  const savedOutsideViewedMonth =
+    Boolean(viewedMonthKey && savedMonthKey) &&
+    saved.every((transaction) => transactionDateKey(transaction).slice(0, 7) !== viewedMonthKey);
+  const monthPrefix =
+    savedOutsideViewedMonth && savedMonthKey ? `Masuk ke ${formatMonthLabel(savedMonthKey)} · ` : "";
+
   if (drafts.length > 1) {
     const total = drafts.reduce((sum, draft) => sum + Number(draft.amount), 0);
 
     return {
       title: `Yay, ${drafts.length} transaksi tercatat!`,
-      detail: `Total ${formatAmount(total)}`,
+      detail: `${monthPrefix}Total ${formatAmount(total)}`,
       offline
     };
   }
@@ -82,7 +95,7 @@ function buildSavedMessage(saved: Transaction[], drafts: QuickTransactionDraft[]
 
   return {
     title: `Yay, ${draft.note.toLowerCase()} tercatat!`,
-    detail: `${draft.categoryName} · ${formatSignedAmount(draft.amount, draft.type)}`,
+    detail: `${monthPrefix}${draft.categoryName} · ${formatSignedAmount(draft.amount, draft.type)}`,
     offline
   };
 }
@@ -116,6 +129,7 @@ function getErrorMessage(error: unknown) {
 export function useQuickComposer() {
   const queryClient = useQueryClient();
   const { addToast } = useToast();
+  const [searchParams] = useSearchParams();
 
   const { categories, categoriesQuery } = useReferenceData();
 
@@ -124,6 +138,9 @@ export function useQuickComposer() {
   const [hint, setHint] = useState<ComposerHint | null>(null);
 
   const todayKey = getTodayInputValue();
+  const viewedMonthKey = searchParams.get("bulan")
+    ? parseMonthKey(searchParams.get("bulan"), todayKey.slice(0, 7))
+    : null;
 
   const guess = useMemo(
     () => buildComposerGuess({ input: text, categories, todayKey, overrides }),
@@ -161,7 +178,7 @@ export function useQuickComposer() {
       addTransactionsToSummaryCache(queryClient, saved);
       markTransactionDerivedDataStale(queryClient);
 
-      const message = buildSavedMessage(saved, drafts);
+      const message = buildSavedMessage(saved, drafts, viewedMonthKey);
 
       if (!message.offline) {
         markTodayReviewed();
@@ -239,7 +256,7 @@ export function useQuickComposer() {
       ...current,
       type: category.type,
       categoryId: category.id,
-      dateKey: todayKey
+      dateKey: undefined
     }));
   }
 
