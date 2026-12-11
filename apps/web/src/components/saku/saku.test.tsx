@@ -199,6 +199,34 @@ describe("BottomSheet", () => {
     );
     expect(document.body.style.overflow).toBe("");
   });
+
+  it("tetap membuka kunci scroll saat dua sheet bertumpuk ditutup dalam urutan apa pun", () => {
+    function TwoSheets({ outerOpen, innerOpen }: { outerOpen: boolean; innerOpen: boolean }) {
+      return (
+        <>
+          <BottomSheet onClose={() => undefined} open={outerOpen} title="Sheet luar">
+            Luar
+          </BottomSheet>
+          <BottomSheet onClose={() => undefined} open={innerOpen} title="Sheet dalam">
+            Dalam
+          </BottomSheet>
+        </>
+      );
+    }
+
+    const { rerender } = render(<TwoSheets innerOpen={false} outerOpen />);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Second sheet opens while first is still open, then first closes before second.
+    rerender(<TwoSheets innerOpen outerOpen />);
+    rerender(<TwoSheets innerOpen outerOpen={false} />);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    rerender(<TwoSheets innerOpen={false} outerOpen={false} />);
+    expect(document.body.style.overflow).toBe("");
+    expect(document.body.style.position).toBe("");
+    expect(document.documentElement.style.overflow).toBe("");
+  });
 });
 
 describe("CategoryBadge", () => {

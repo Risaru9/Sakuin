@@ -70,6 +70,13 @@ export function QuickComposer({ className }: QuickComposerProps) {
   }, [composer.text, selectedQuickCategory]);
 
   useEffect(() => {
+    if (!guess) {
+      setSheetOpen(false);
+      setDateSheetOpen(false);
+    }
+  }, [guess]);
+
+  useEffect(() => {
     function handleFocusRequest() {
       const request = takeComposerFocusRequest();
 

@@ -17,6 +17,8 @@ type AppShellProps = {
   profileEmail?: string;
   /** Docks the "kolom catat" at the bottom of the page. */
   showQuickComposer?: boolean;
+  /** Optional replacement bar docked at the bottom instead of the quick composer. */
+  bottomDock?: ReactNode;
   /** Narrower side padding on phones for edge-to-edge Saku screens. */
   bleed?: boolean;
   /** Hide the bottom navigation, e.g. on full-screen sub pages such as search. */
@@ -85,6 +87,7 @@ export function AppShell({
   profileName,
   profileEmail,
   showQuickComposer = false,
+  bottomDock,
   bleed = false,
   mobileNav = true,
   offlineNotice = "banner"
@@ -160,19 +163,12 @@ export function AppShell({
     bannerMessage = "Koneksi terganggu. Beberapa data diambil dari penyimpanan lokal (cache).";
   }
 
+  const hasBottomDock = Boolean(bottomDock) || showQuickComposer;
+
   return (
-    <main
-      className={cn(
-        "min-h-screen bg-saku-bg font-saku-body text-saku-ink lg:pb-0",
-        !shouldShowMobileNavigation
-          ? "pb-0"
-          : showQuickComposer
-            ? "pb-[var(--sakuin-mobile-nav-height)]"
-            : "pb-[var(--sakuin-mobile-content-bottom)]"
-      )}
-    >
-      <div className="mx-auto grid w-full max-w-[1440px] lg:grid-cols-[280px_minmax(0,1fr)]">
-        <aside className="sticky top-0 hidden h-screen border-r-[2.5px] border-saku-ink bg-saku-paper px-5 py-6 lg:flex lg:flex-col">
+    <main className="flex h-[100dvh] flex-col overflow-hidden bg-saku-bg font-saku-body text-saku-ink">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1440px] flex-1 flex-col lg:grid lg:grid-cols-[280px_minmax(0,1fr)]">
+        <aside className="hidden h-full overflow-y-auto overscroll-none border-r-[2.5px] border-saku-ink bg-saku-paper px-5 py-6 lg:flex lg:flex-col">
           <Link
             className="mb-8 rounded-2xl px-1 py-1 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30"
             to="/dashboard"
@@ -210,39 +206,43 @@ export function AppShell({
           </div>
         </aside>
 
-        <section
-          className={cn(
-            "min-w-0 pt-5 sm:px-8 sm:pt-8",
-            bleed ? "px-3" : "px-4",
-            // With the composer, the page fills the screen so the field stays just above the nav.
-            showQuickComposer
-              ? "flex min-h-[calc(100dvh-var(--sakuin-mobile-nav-height))] flex-col pb-2 lg:min-h-screen lg:pb-6"
-              : "pb-5 sm:pb-8"
-          )}
-        >
-          {showBanner && (
-            <div className="mb-6 flex items-center gap-3 rounded-[var(--sakuin-radius-card)] border border-amber-200 bg-amber-50/80 p-4 text-xs sm:text-sm font-bold text-amber-800 shadow-sm backdrop-blur-md">
-              <WifiOff className="h-5 w-5 shrink-0 text-amber-600 animate-pulse" />
-              <div>{bannerMessage}</div>
-            </div>
-          )}
-          {showQuickComposer ? (
-            <>
-              <div className="flex-1">{children}</div>
-              <div className="sticky bottom-[var(--sakuin-mobile-nav-height)] z-40 mx-auto mt-4 w-full max-w-xl bg-gradient-to-t from-saku-bg from-85% to-transparent pt-3 pb-2 lg:bottom-0 lg:pb-6">
-                <QuickComposer />
+        <section className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          {/* Lock root viewport and scroll inside this pane so Android never stretches the whole screen. */}
+          <div
+            className={cn(
+              "min-h-0 flex-1 overflow-y-auto overscroll-none pt-5 sm:px-8 sm:pt-8",
+              bleed ? "px-3" : "px-4",
+              hasBottomDock ? "pb-3" : "pb-6 sm:pb-8"
+            )}
+          >
+            {showBanner && (
+              <div className="mb-6 flex items-center gap-3 rounded-[var(--sakuin-radius-card)] border border-amber-200 bg-amber-50/80 p-4 text-xs sm:text-sm font-bold text-amber-800 shadow-sm backdrop-blur-md">
+                <WifiOff className="h-5 w-5 shrink-0 text-amber-600 animate-pulse" />
+                <div>{bannerMessage}</div>
               </div>
-            </>
-          ) : (
-            children
-          )}
+            )}
+            {children}
+          </div>
+
+          {hasBottomDock ? (
+            <div
+              className={cn(
+                "shrink-0 bg-saku-bg pt-2 pb-2 sm:px-8 lg:pb-6",
+                bleed ? "px-3" : "px-4"
+              )}
+            >
+              <div className="mx-auto w-full max-w-xl">
+                {bottomDock ?? <QuickComposer />}
+              </div>
+            </div>
+          ) : null}
         </section>
       </div>
 
       {shouldShowMobileNavigation ? (
         <nav
           aria-label="Navigasi utama mobile"
-          className="fixed inset-x-0 bottom-0 z-50 min-h-[var(--sakuin-mobile-nav-height)] border-t-[2.5px] border-saku-ink bg-saku-paper px-3 pt-1.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] font-saku-body lg:hidden"
+          className="z-50 min-h-[var(--sakuin-mobile-nav-height)] shrink-0 border-t-[2.5px] border-saku-ink bg-saku-paper px-3 pt-1.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))] font-saku-body lg:hidden"
         >
           <div className="mx-auto grid max-w-lg grid-cols-3">
             {navigationItems.map((item) => (

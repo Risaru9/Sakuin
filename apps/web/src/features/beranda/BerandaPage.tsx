@@ -228,7 +228,34 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
 
   return (
     <>
-      <AppShell bleed offlineNotice="page" showQuickComposer={!isSelecting}>
+      <AppShell
+        bleed
+        bottomDock={
+          isSelecting ? (
+            <div aria-label="Aksi catatan terpilih" role="region">
+              <div className="saku-line flex min-h-14 items-center gap-2 rounded-full bg-saku-paper pr-2 pl-2 shadow-saku-sm motion-safe:animate-saku-rise">
+                <button
+                  aria-label="Batal pilih"
+                  className="saku-line-thin saku-press flex size-10 shrink-0 items-center justify-center rounded-full bg-saku-bg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30"
+                  onClick={clearSelection}
+                  type="button"
+                >
+                  <X aria-hidden="true" className="size-[18px]" strokeWidth={2.6} />
+                </button>
+                <span className="min-w-0 flex-1 truncate font-saku-head text-[15px] font-semibold">
+                  {selectedTransactions.length} dipilih
+                </span>
+                <StickerButton onClick={openBulkDateSheet} size="md">
+                  <CalendarDays aria-hidden="true" className="size-4" strokeWidth={2.6} />
+                  Ubah tanggal
+                </StickerButton>
+              </div>
+            </div>
+          ) : undefined
+        }
+        offlineNotice="page"
+        showQuickComposer={!isSelecting}
+      >
         <div className="mx-auto w-full max-w-xl">
           <h1 className="sr-only">Catatan {monthLabel}</h1>
           <BerandaHeader
@@ -269,32 +296,6 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
               />
             ) : null}
           </div>
-
-          {isSelecting ? (
-            <div
-              aria-label="Aksi catatan terpilih"
-              className="sticky bottom-[var(--sakuin-mobile-nav-height)] z-40 mt-4 bg-gradient-to-t from-saku-bg from-85% to-transparent pt-3 pb-2 lg:bottom-0 lg:pb-6"
-              role="region"
-            >
-              <div className="saku-line flex min-h-14 items-center gap-2 rounded-full bg-saku-paper pr-2 pl-2 shadow-saku-sm motion-safe:animate-saku-rise">
-                <button
-                  aria-label="Batal pilih"
-                  className="saku-line-thin saku-press flex size-10 shrink-0 items-center justify-center rounded-full bg-saku-bg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30"
-                  onClick={clearSelection}
-                  type="button"
-                >
-                  <X aria-hidden="true" className="size-[18px]" strokeWidth={2.6} />
-                </button>
-                <span className="min-w-0 flex-1 truncate font-saku-head text-[15px] font-semibold">
-                  {selectedTransactions.length} dipilih
-                </span>
-                <StickerButton onClick={openBulkDateSheet} size="md">
-                  <CalendarDays aria-hidden="true" className="size-4" strokeWidth={2.6} />
-                  Ubah tanggal
-                </StickerButton>
-              </div>
-            </div>
-          ) : null}
         </div>
       </AppShell>
 
