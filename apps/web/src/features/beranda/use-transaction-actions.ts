@@ -30,7 +30,7 @@ import type {
   Transaction,
   TransactionType
 } from "../transactions/transaction.types";
-import { isPendingTransaction } from "./beranda-data";
+import { formatDayLabel, formatMonthLabel, isPendingTransaction } from "./beranda-data";
 
 export type TransactionEdit = {
   note: string | null;
@@ -331,10 +331,160 @@ export function useTransactionActions({
     onSettled: () => markTransactionDerivedDataStale(queryClient)
   });
 
+  const bulkDateRestoreMutation = useMutation({
+    mutationFn: (originals: Transaction[]) =>
+      Promise.all(
+        originals.map((transaction) =>
+          updateTransaction(transaction.id, {
+            type: transaction.type,
+            amount: String(Number(transaction.amount)),
+            categoryId: transaction.categoryId || transaction.category.id,
+            note: transaction.note ?? "",
+            date: transaction.date
+          })
+        )
+      ),
+
+    onMutate: async (originals) => {
+      const context = await snapshotCaches();
+
+      for (const transaction of originals) {
+        updateTransactionInListCaches(queryClient, transaction);
+      }
+
+      return context;
+    },
+
+    onError: (error, _originals, context) => {
+      restoreCaches(context);
+      addToast({
+        variant: "error",
+        title: "Gagal mengembalikan tanggal",
+        description: getErrorMessage(error)
+      });
+    },
+
+    onSettled: () => markTransactionDerivedDataStale(queryClient)
+  });
+
+  const bulkDateMutation = useMutation({
+    // shortcut: parallel PUT per item, add a bulk date endpoint if users routinely move 20+ items at once.
+    mutationFn: async ({
+      transactions,
+      dateKey
+    }: {
+      transactions: Transaction[];
+      dateKey: string;
+      viewedMonthKey?: string;
+    }) => {
+      const isoDate = toIsoDate(dateKey);
+      const settled = await Promise.allSettled(
+        transactions.map((transaction) =>
+          updateTransaction(transaction.id, {
+            type: transaction.type,
+            amount: String(Number(transaction.amount)),
+            categoryId: transaction.categoryId || transaction.category.id,
+            note: transaction.note ?? "",
+            date: isoDate
+          })
+        )
+      );
+
+      const saved: Transaction[] = [];
+      const succeededOriginals: Transaction[] = [];
+      const failedOriginals: Transaction[] = [];
+      let firstError: unknown = null;
+
+      settled.forEach((result, index) => {
+        if (result.status === "fulfilled") {
+          saved.push(result.value);
+          succeededOriginals.push(transactions[index]);
+        } else {
+          failedOriginals.push(transactions[index]);
+          firstError ??= result.reason;
+        }
+      });
+
+      if (saved.length === 0) {
+        throw firstError ?? new Error("Tanggal belum berhasil diubah.");
+      }
+
+      return { saved, succeededOriginals, failedOriginals };
+    },
+
+    onMutate: async ({ transactions, dateKey }) => {
+      const context = await snapshotCaches();
+      const isoDate = toIsoDate(dateKey);
+      const now = new Date().toISOString();
+
+      for (const transaction of transactions) {
+        const next: Transaction = { ...transaction, date: isoDate, updatedAt: now };
+        updateTransactionInListCaches(queryClient, next);
+        updateTransactionInSummaryCache(queryClient, {
+          previousTransaction: transaction,
+          nextTransaction: next
+        });
+      }
+
+      return context;
+    },
+
+    onSuccess: ({ saved, succeededOriginals, failedOriginals }, { dateKey, viewedMonthKey }) => {
+      for (const transaction of saved) {
+        updateTransactionInListCaches(queryClient, transaction);
+      }
+
+      for (const failed of failedOriginals) {
+        updateTransactionInListCaches(queryClient, failed);
+      }
+
+      const todayKey = getTodayInputValue();
+      const targetMonthKey = dateKey.slice(0, 7);
+      const monthNote =
+        viewedMonthKey && targetMonthKey !== viewedMonthKey
+          ? ` · Masuk ke ${formatMonthLabel(targetMonthKey)}`
+          : "";
+
+      showSnack({
+        title: `${saved.length} catatan dipindah`,
+        detail: `Ke ${formatDayLabel(dateKey, todayKey)}${monthNote}`,
+        mood: "happy",
+        actionLabel: "Batalkan",
+        onAction: () => bulkDateRestoreMutation.mutate(succeededOriginals),
+        highlightIds: saved.map((transaction) => transaction.id),
+        highlightTag: "Dipindah"
+      });
+
+      if (failedOriginals.length > 0) {
+        addToast({
+          variant: "error",
+          title: `${failedOriginals.length} catatan gagal dipindah`,
+          description: "Coba lagi untuk catatan yang belum berpindah."
+        });
+      }
+    },
+
+    onError: (error, _variables, context) => {
+      restoreCaches(context);
+      addToast({
+        variant: "error",
+        title: "Tanggal belum berubah",
+        description: getErrorMessage(error)
+      });
+    },
+
+    onSettled: () => markTransactionDerivedDataStale(queryClient)
+  });
+
   return {
     updateTransaction: (transaction: Transaction, edit: TransactionEdit) =>
       updateMutation.mutate({ transaction, edit }),
     deleteTransaction: (transaction: Transaction) => deleteMutation.mutate(transaction),
-    duplicateTransaction: (transaction: Transaction) => duplicateMutation.mutate(transaction)
+    duplicateTransaction: (transaction: Transaction) => duplicateMutation.mutate(transaction),
+    updateTransactionsDate: (
+      transactions: Transaction[],
+      dateKey: string,
+      viewedMonthKey?: string
+    ) => bulkDateMutation.mutate({ transactions, dateKey, viewedMonthKey })
   };
 }

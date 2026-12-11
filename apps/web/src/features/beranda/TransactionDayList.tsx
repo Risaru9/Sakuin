@@ -1,11 +1,14 @@
-import type { ReactNode } from "react";
-import { CloudOff } from "lucide-react";
+import { useEffect, useRef, type PointerEvent, type ReactNode } from "react";
+import { Check, CloudOff } from "lucide-react";
 import { CategoryBadge } from "../../components/saku";
 import { cn } from "../../lib/cn";
 import { formatSignedAmount } from "../quick-composer/composer-logic";
 import type { Transaction } from "../transactions/transaction.types";
 import { formatPlainAmount, isPendingTransaction, type DayGroup } from "./beranda-data";
 import { getTransactionName } from "./use-transaction-actions";
+
+const LONG_PRESS_MS = 450;
+const MOVE_CANCEL_PX = 10;
 
 export function DayHeader({ label, trailing }: { label: string; trailing?: string }) {
   return (
@@ -38,7 +41,10 @@ type TransactionRowProps = {
   isFresh: boolean;
   /** Sticker shown on a fresh row. */
   freshTag?: string;
+  selectionMode?: boolean;
+  isSelected?: boolean;
   onSelect: (transaction: Transaction) => void;
+  onLongPress?: (transaction: Transaction) => void;
   /** Replaces the plain name, e.g. with the search match marked. */
   title?: ReactNode;
   subtitle?: string;
@@ -49,29 +55,108 @@ export function TransactionRow({
   isLast,
   isFresh,
   freshTag = "Baru!",
+  selectionMode = false,
+  isSelected = false,
   onSelect,
+  onLongPress,
   title,
   subtitle
 }: TransactionRowProps) {
   const pending = isPendingTransaction(transaction);
   const income = transaction.type === "INCOME";
   const name = getTransactionName(transaction);
-  const highlighted = isFresh || pending;
+  const highlighted = isSelected || isFresh || pending;
+  const canLongPress = Boolean(onLongPress) && !pending;
+
+  const timerRef = useRef<number | null>(null);
+  const startRef = useRef<{ x: number; y: number } | null>(null);
+  const heldRef = useRef(false);
+
+  function clearHoldTimer() {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    startRef.current = null;
+  }
+
+  useEffect(() => clearHoldTimer, []);
+
+  function handlePointerDown(event: PointerEvent<HTMLButtonElement>) {
+    if (!canLongPress || selectionMode || event.button > 0) {
+      return;
+    }
+
+    heldRef.current = false;
+    startRef.current = { x: event.clientX, y: event.clientY };
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      startRef.current = null;
+      heldRef.current = true;
+      navigator.vibrate?.(15);
+      onLongPress?.(transaction);
+    }, LONG_PRESS_MS);
+  }
+
+  function handlePointerMove(event: PointerEvent<HTMLButtonElement>) {
+    const start = startRef.current;
+
+    if (!start) {
+      return;
+    }
+
+    if (
+      Math.abs(event.clientX - start.x) > MOVE_CANCEL_PX ||
+      Math.abs(event.clientY - start.y) > MOVE_CANCEL_PX
+    ) {
+      clearHoldTimer();
+    }
+  }
+
+  function handleClick() {
+    if (heldRef.current) {
+      heldRef.current = false;
+      return;
+    }
+
+    onSelect(transaction);
+  }
 
   return (
     <li>
       <button
-        aria-label={`${name}, ${transaction.category.name}, ${formatSignedAmount(transaction.amount, transaction.type)}${pending ? ", menunggu sinyal" : ""}. Ketuk untuk mengubah.`}
+        aria-label={`${name}, ${transaction.category.name}, ${formatSignedAmount(transaction.amount, transaction.type)}${pending ? ", menunggu sinyal" : ""}. ${selectionMode ? (isSelected ? "Terpilih, ketuk untuk batal pilih." : "Ketuk untuk memilih.") : "Ketuk untuk mengubah."}`}
+        aria-pressed={selectionMode ? isSelected : undefined}
         className={cn(
           "flex w-full items-center gap-3 rounded-2xl pl-2 text-left focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30",
+          canLongPress && "select-none",
           highlighted && "bg-saku-coin-soft"
         )}
-        onClick={() => onSelect(transaction)}
+        onClick={handleClick}
+        onContextMenu={(event) => {
+          if (canLongPress) {
+            event.preventDefault();
+          }
+        }}
+        onPointerCancel={clearHoldTimer}
+        onPointerDown={handlePointerDown}
+        onPointerLeave={clearHoldTimer}
+        onPointerMove={handlePointerMove}
+        onPointerUp={clearHoldTimer}
         type="button"
       >
         <span className="relative flex shrink-0">
           <CategoryBadge icon={transaction.category.icon} name={transaction.category.name} />
-          {pending ? (
+          {selectionMode && !pending ? (
+            <span
+              className={cn(
+                "saku-line-hair absolute -right-1 -bottom-1 flex size-[19px] items-center justify-center rounded-full",
+                isSelected ? "bg-saku-accent text-white" : "bg-white"
+              )}
+            >
+              {isSelected ? <Check aria-hidden="true" className="size-3" strokeWidth={3.4} /> : null}
+            </span>
+          ) : pending ? (
             <span className="saku-line-hair absolute -right-1 -bottom-1 flex size-[17px] items-center justify-center rounded-full bg-white">
               <CloudOff aria-hidden="true" className="size-2.5" strokeWidth={2.8} />
             </span>
@@ -116,15 +201,21 @@ type TransactionDayListProps = {
   groups: DayGroup[];
   highlightIds: ReadonlySet<string>;
   highlightTag?: string;
+  selectedIds?: ReadonlySet<string>;
   onSelect: (transaction: Transaction) => void;
+  onLongPress?: (transaction: Transaction) => void;
 };
 
 export function TransactionDayList({
   groups,
   highlightIds,
   highlightTag,
-  onSelect
+  selectedIds,
+  onSelect,
+  onLongPress
 }: TransactionDayListProps) {
+  const selectionMode = Boolean(selectedIds && selectedIds.size > 0);
+
   return (
     <div className="px-1">
       {groups.map((group) => (
@@ -136,8 +227,11 @@ export function TransactionDayList({
                 freshTag={highlightTag}
                 isFresh={highlightIds.has(transaction.id)}
                 isLast={index === group.items.length - 1}
+                isSelected={Boolean(selectedIds?.has(transaction.id))}
                 key={transaction.id}
+                onLongPress={onLongPress}
                 onSelect={onSelect}
+                selectionMode={selectionMode}
                 transaction={transaction}
               />
             ))}

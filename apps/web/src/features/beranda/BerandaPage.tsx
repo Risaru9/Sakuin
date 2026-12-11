@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { CalendarDays, X } from "lucide-react";
 import { AppShell } from "../../components/layout/AppShell";
-import { showSnack, useSakuSnack } from "../../components/saku";
+import { BottomSheet, showSnack, StickerButton, useSakuSnack } from "../../components/saku";
 import { useOnlineStatus } from "../../hooks/use-online-status";
 import { queryKeys } from "../../lib/query-keys";
 import { useAuth } from "../auth/auth-context";
 import { requestComposerFocus } from "../quick-composer/composer-bridge";
 import { getSummary } from "../summary/summary.service";
 import { getTodayInputValue } from "../transactions/transaction-date";
+import { DateChoiceChips } from "../transactions/TransactionFieldPickers";
 import { getTransaction } from "../transactions/transaction.service";
 import type { Transaction } from "../transactions/transaction.types";
 import { useReferenceData } from "../transactions/use-reference-data";
@@ -18,8 +20,10 @@ import {
   fetchWholeMonth,
   formatMonthLabel,
   getMonthListParams,
+  isPendingTransaction,
   parseMonthKey,
-  splitMonthKey
+  splitMonthKey,
+  transactionDateKey
 } from "./beranda-data";
 import { BerandaEmpty, BerandaLoadError } from "./BerandaEmpty";
 import { BerandaHeader } from "./BerandaHeader";
@@ -48,6 +52,9 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
   const snack = useSakuSnack();
   const [monthSheetOpen, setMonthSheetOpen] = useState(false);
   const [editing, setEditing] = useState<Transaction | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [bulkDateOpen, setBulkDateOpen] = useState(false);
+  const [bulkDateKey, setBulkDateKey] = useState(() => getTodayInputValue());
 
   const todayKey = getTodayInputValue();
   const currentMonthKey = todayKey.slice(0, 7);
@@ -77,6 +84,90 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
     [monthQuery.data, pending, monthKey, todayKey]
   );
   const highlightIds = useMemo(() => new Set(snack?.highlightIds ?? []), [snack]);
+  const selectedTransactions = useMemo(
+    () =>
+      selectedIds.size === 0
+        ? []
+        : view.groups
+            .flatMap((group) => group.items)
+            .filter((transaction) => selectedIds.has(transaction.id) && !isPendingTransaction(transaction)),
+    [selectedIds, view.groups]
+  );
+  const isSelecting = selectedTransactions.length > 0;
+
+  useEffect(() => {
+    if (!isSelecting || bulkDateOpen) {
+      return;
+    }
+
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setSelectedIds(new Set());
+      }
+    }
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [isSelecting, bulkDateOpen]);
+
+  function clearSelection() {
+    setSelectedIds(new Set());
+    setBulkDateOpen(false);
+  }
+
+  function toggleSelection(transaction: Transaction) {
+    if (isPendingTransaction(transaction)) {
+      return;
+    }
+
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      if (next.has(transaction.id)) {
+        next.delete(transaction.id);
+      } else {
+        next.add(transaction.id);
+      }
+      return next;
+    });
+  }
+
+  function handleRowSelect(transaction: Transaction) {
+    if (isSelecting) {
+      toggleSelection(transaction);
+      return;
+    }
+
+    setEditing(transaction);
+  }
+
+  function handleRowLongPress(transaction: Transaction) {
+    if (isPendingTransaction(transaction)) {
+      return;
+    }
+
+    setSelectedIds((current) => {
+      const next = new Set(current);
+      next.add(transaction.id);
+      return next;
+    });
+  }
+
+  function openBulkDateSheet() {
+    if (selectedTransactions.length === 0) {
+      return;
+    }
+
+    setBulkDateKey(transactionDateKey(selectedTransactions[0]));
+    setBulkDateOpen(true);
+  }
+
+  function applyBulkDate() {
+    const targets = selectedTransactions;
+    clearSelection();
+    if (targets.length > 0) {
+      actions.updateTransactionsDate(targets, bulkDateKey, monthKey);
+    }
+  }
 
   // The Android widget's "Catat" button opens Beranda with this flag.
   useEffect(() => {
@@ -109,6 +200,7 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
   }, [searchParams, setSearchParams, monthQuery.isPending, monthQuery.data]);
 
   function selectMonth(nextMonthKey: string) {
+    clearSelection();
     const next = new URLSearchParams(searchParams);
 
     if (nextMonthKey === currentMonthKey) {
@@ -136,7 +228,7 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
 
   return (
     <>
-      <AppShell bleed offlineNotice="page" showQuickComposer>
+      <AppShell bleed offlineNotice="page" showQuickComposer={!isSelecting}>
         <div className="mx-auto w-full max-w-xl">
           <h1 className="sr-only">Catatan {monthLabel}</h1>
           <BerandaHeader
@@ -171,12 +263,59 @@ export function BerandaPage({ searchPath = "/cari" }: BerandaPageProps) {
                 groups={view.groups}
                 highlightIds={highlightIds}
                 highlightTag={snack?.highlightTag}
-                onSelect={setEditing}
+                onLongPress={handleRowLongPress}
+                onSelect={handleRowSelect}
+                selectedIds={selectedIds}
               />
             ) : null}
           </div>
+
+          {isSelecting ? (
+            <div
+              aria-label="Aksi catatan terpilih"
+              className="sticky bottom-[var(--sakuin-mobile-nav-height)] z-40 mt-4 bg-gradient-to-t from-saku-bg from-85% to-transparent pt-3 pb-2 lg:bottom-0 lg:pb-6"
+              role="region"
+            >
+              <div className="saku-line flex min-h-14 items-center gap-2 rounded-full bg-saku-paper pr-2 pl-2 shadow-saku-sm motion-safe:animate-saku-rise">
+                <button
+                  aria-label="Batal pilih"
+                  className="saku-line-thin saku-press flex size-10 shrink-0 items-center justify-center rounded-full bg-saku-bg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30"
+                  onClick={clearSelection}
+                  type="button"
+                >
+                  <X aria-hidden="true" className="size-[18px]" strokeWidth={2.6} />
+                </button>
+                <span className="min-w-0 flex-1 truncate font-saku-head text-[15px] font-semibold">
+                  {selectedTransactions.length} dipilih
+                </span>
+                <StickerButton onClick={openBulkDateSheet} size="md">
+                  <CalendarDays aria-hidden="true" className="size-4" strokeWidth={2.6} />
+                  Ubah tanggal
+                </StickerButton>
+              </div>
+            </div>
+          ) : null}
         </div>
       </AppShell>
+
+      <BottomSheet
+        footer={
+          <div className="flex gap-2.5">
+            <StickerButton onClick={() => setBulkDateOpen(false)} variant="plain">
+              Batal
+            </StickerButton>
+            <StickerButton className="flex-1" onClick={applyBulkDate}>
+              Simpan ({selectedTransactions.length})
+            </StickerButton>
+          </div>
+        }
+        onClose={() => setBulkDateOpen(false)}
+        open={bulkDateOpen}
+        subtitle={`${selectedTransactions.length} catatan akan dikelompokkan ke tanggal ini`}
+        title="Ubah tanggal"
+      >
+        <DateChoiceChips onChange={setBulkDateKey} todayKey={todayKey} value={bulkDateKey} />
+      </BottomSheet>
 
       <MonthPickerSheet
         currentMonthKey={currentMonthKey}

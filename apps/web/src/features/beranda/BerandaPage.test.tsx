@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -381,5 +381,61 @@ describe("BerandaPage", () => {
 
     await user.click(screen.getByRole("button", { name: "Batalkan" }));
     await waitFor(() => expect(deleteTransaction).toHaveBeenCalledWith("tx-coffee-dup"));
+  });
+
+  it("holds to multi-select entries, moves their date together, and supports Batalkan", async () => {
+    vi.mocked(updateTransaction).mockImplementation(async (id, input) => {
+      const target = serverTransactions.find((item) => item.id === id)!;
+      const updated = { ...target, date: input.date ?? target.date };
+      serverTransactions = serverTransactions.map((item) => (item.id === id ? updated : item));
+      return updated;
+    });
+    const { user } = renderBeranda();
+
+    const coffeeRow = await rowButton(/^Kopi susu, Makanan/);
+    fireEvent.pointerDown(coffeeRow, { button: 0, clientX: 20, clientY: 20 });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+    });
+    fireEvent.pointerUp(coffeeRow);
+
+    const bar = await screen.findByRole("region", { name: "Aksi catatan terpilih" });
+    expect(within(bar).getByText("1 dipilih")).toBeInTheDocument();
+
+    await user.click(await rowButton(/^Bensin, Transportasi/));
+    expect(within(bar).getByText("2 dipilih")).toBeInTheDocument();
+
+    await user.click(within(bar).getByRole("button", { name: "Ubah tanggal" }));
+    const sheet = await screen.findByRole("dialog", { name: "Ubah tanggal" });
+    await user.click(within(sheet).getByRole("button", { name: "Kemarin" }));
+    await user.click(within(sheet).getByRole("button", { name: "Simpan (2)" }));
+
+    await waitFor(() => {
+      expect(updateTransaction).toHaveBeenCalledWith("tx-coffee", expect.objectContaining({ date: localIso(9, 15) }));
+      expect(updateTransaction).toHaveBeenCalledWith("tx-fuel", expect.objectContaining({ date: localIso(9, 15) }));
+    });
+    expect(await screen.findByText("2 catatan dipindah")).toBeInTheDocument();
+
+    const yesterday = screen.getByRole("region", { name: "Kemarin" });
+    expect(within(yesterday).getByRole("button", { name: /^Kopi susu, Makanan/ })).toBeInTheDocument();
+    expect(within(yesterday).getByRole("button", { name: /^Bensin, Transportasi/ })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Hari ini" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Batalkan" }));
+    await waitFor(() => expect(screen.getByRole("region", { name: "Hari ini" })).toBeInTheDocument());
+  });
+
+  it("cancels long-press selection when the pointer moves like a scroll", async () => {
+    renderBeranda();
+
+    const coffeeRow = await rowButton(/^Kopi susu, Makanan/);
+    fireEvent.pointerDown(coffeeRow, { button: 0, clientX: 20, clientY: 20 });
+    fireEvent.pointerMove(coffeeRow, { clientX: 20, clientY: 60 });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 500));
+    });
+    fireEvent.pointerUp(coffeeRow);
+
+    expect(screen.queryByRole("region", { name: "Aksi catatan terpilih" })).not.toBeInTheDocument();
   });
 });
