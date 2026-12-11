@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { prisma } from "../../db/prisma.js";
@@ -25,10 +26,17 @@ import type {
 } from "./auth.types.js";
 
 const PASSWORD_SALT_ROUNDS = 12;
-const TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24; // 24 jam
+const TOKEN_EXPIRES_IN_SECONDS = 60 * 60 * 24;
+const SESSION_EXPIRES_IN_MS = 30 * 24 * 60 * 60 * 1000;
 const RESET_PASSWORD_TOKEN_BYTES = 32;
 const RESET_PASSWORD_EXPIRES_IN_MINUTES = 30;
+const PASSWORD_RESET_COOLDOWN_MS = 60 * 1000;
+const INVALID_RESET_TOKEN_MESSAGE = "Token reset password tidak valid atau sudah kedaluwarsa";
+const AUTH_HANDOFF_BYTES = 32;
+const AUTH_HANDOFF_EXPIRES_IN_MS = 2 * 60 * 1000;
 const GOOGLE_PROVIDER = "google";
+const JWT_ISSUER = "sakuin-api";
+const JWT_AUDIENCE = "sakuin-client";
 
 export const FORGOT_PASSWORD_SUCCESS_MESSAGE =
   "Jika email terdaftar, link reset password akan dikirim.";
@@ -38,6 +46,7 @@ type AuthUserEntity = {
   name: string;
   email: string;
   safeBalanceLimit: { toNumber: () => number };
+  sessionVersion: number;
 };
 
 function toAuthUser(user: AuthUserEntity): AuthUser {
@@ -49,14 +58,20 @@ function toAuthUser(user: AuthUserEntity): AuthUser {
   };
 }
 
-function signAccessToken(userId: string): string {
+function signAccessToken(userId: string, sessionVersion: number, sessionId: string): string {
   return jwt.sign(
     {
-      userId
+      userId,
+      sessionVersion,
+      sessionId,
+      jti: randomUUID()
     },
     env.JWT_SECRET,
     {
-      expiresIn: TOKEN_EXPIRES_IN_SECONDS
+      expiresIn: TOKEN_EXPIRES_IN_SECONDS,
+      issuer: JWT_ISSUER,
+      audience: JWT_AUDIENCE,
+      algorithm: "HS256"
     }
   );
 }
@@ -71,11 +86,85 @@ function buildGoogleUserName(identity: VerifiedGoogleIdentity) {
   return emailName || "Pengguna Google";
 }
 
-function createAuthResponse(user: AuthUserEntity): AuthResponse {
+function hashRefreshToken(token: string) {
+  return createHash("sha256").update(token).digest("hex");
+}
+
+async function createAuthResponse(
+  user: AuthUserEntity,
+  db: Pick<Prisma.TransactionClient, "authSession"> = prisma
+): Promise<AuthResponse> {
+  const refreshToken = randomBytes(32).toString("base64url");
+  const now = new Date();
+  await db.authSession.deleteMany({
+    where: { userId: user.id, expiresAt: { lte: now } }
+  });
+  const session = await db.authSession.create({
+    data: {
+      userId: user.id,
+      sessionVersion: user.sessionVersion,
+      refreshTokenHash: hashRefreshToken(refreshToken),
+      expiresAt: new Date(now.getTime() + SESSION_EXPIRES_IN_MS)
+    },
+    select: { id: true }
+  });
+
   return {
-    token: signAccessToken(user.id),
+    token: signAccessToken(user.id, user.sessionVersion, session.id),
+    refreshToken,
     user: toAuthUser(user)
   };
+}
+
+export async function refreshSession(refreshToken: string) {
+  const session = await prisma.authSession.findUnique({
+    where: { refreshTokenHash: hashRefreshToken(refreshToken) },
+    select: {
+      id: true,
+      userId: true,
+      sessionVersion: true,
+      expiresAt: true,
+      user: { select: { sessionVersion: true } }
+    }
+  });
+
+  if (!session || session.expiresAt <= new Date() || session.sessionVersion !== session.user.sessionVersion) {
+    throw new HttpError("Sesi sudah tidak berlaku, silakan login kembali", 401);
+  }
+
+  return { token: signAccessToken(session.userId, session.sessionVersion, session.id) };
+}
+
+export async function revokeRefreshSession(refreshToken: string) {
+  await prisma.authSession.deleteMany({
+    where: { refreshTokenHash: hashRefreshToken(refreshToken) }
+  });
+}
+
+function createAuthHandoffCode() {
+  return randomBytes(AUTH_HANDOFF_BYTES).toString("base64url");
+}
+
+function hashAuthHandoffCode(code: string) {
+  return createHash("sha256").update(code).digest("hex");
+}
+
+async function createAuthHandoff(userId: string) {
+  const code = createAuthHandoffCode();
+
+  await prisma.authHandoff.deleteMany({
+    where: { expiresAt: { lt: new Date() } }
+  });
+
+  await prisma.authHandoff.create({
+    data: {
+      userId,
+      codeHash: hashAuthHandoffCode(code),
+      expiresAt: new Date(Date.now() + AUTH_HANDOFF_EXPIRES_IN_MS)
+    }
+  });
+
+  return code;
 }
 
 function createPasswordResetToken() {
@@ -172,21 +261,24 @@ export async function registerUser(input: RegisterInput): Promise<AuthResponse> 
 
   const passwordHash = await bcrypt.hash(input.password, PASSWORD_SALT_ROUNDS);
 
-  const user = await prisma.user.create({
-    data: {
-      name: input.name,
-      email: input.email,
-      passwordHash
-    },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      safeBalanceLimit: true
-    }
-  });
+  return prisma.$transaction(async (db) => {
+    const user = await db.user.create({
+      data: {
+        name: input.name,
+        email: input.email,
+        passwordHash
+      },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        safeBalanceLimit: true,
+        sessionVersion: true
+      }
+    });
 
-  return createAuthResponse(user);
+    return createAuthResponse(user, db);
+  });
 }
 
 export async function loginUser(input: LoginInput): Promise<AuthResponse> {
@@ -199,7 +291,8 @@ export async function loginUser(input: LoginInput): Promise<AuthResponse> {
       name: true,
       email: true,
       passwordHash: true,
-      safeBalanceLimit: true
+      safeBalanceLimit: true,
+      sessionVersion: true
     }
   });
 
@@ -216,10 +309,10 @@ export async function loginUser(input: LoginInput): Promise<AuthResponse> {
   return createAuthResponse(user);
 }
 
-export async function loginWithGoogle(
+async function resolveGoogleUser(
   input: GoogleLoginInput,
   verifier: GoogleIdTokenVerifier = verifyGoogleIdToken
-): Promise<AuthResponse> {
+): Promise<AuthUserEntity> {
   const identity = await verifier(input.credential);
 
   if (!identity.emailVerified) {
@@ -239,14 +332,15 @@ export async function loginWithGoogle(
           id: true,
           name: true,
           email: true,
-          safeBalanceLimit: true
+          safeBalanceLimit: true,
+          sessionVersion: true
         }
       }
     }
   });
 
   if (existingOauthAccount) {
-    return createAuthResponse(existingOauthAccount.user);
+    return existingOauthAccount.user;
   }
 
   const existingUser = await prisma.user.findUnique({
@@ -257,7 +351,8 @@ export async function loginWithGoogle(
       id: true,
       name: true,
       email: true,
-      safeBalanceLimit: true
+      safeBalanceLimit: true,
+      sessionVersion: true
     }
   });
 
@@ -270,7 +365,7 @@ export async function loginWithGoogle(
       }
     });
 
-    return createAuthResponse(existingUser);
+    return existingUser;
   }
 
   const user = await prisma.user.create({
@@ -284,22 +379,77 @@ export async function loginWithGoogle(
           providerAccountId: identity.providerAccountId
         }
       },
-      accounts: {
-        create: {
-          name: "Dompet Utama",
-          type: "CASH",
-          icon: "wallet",
-          color: "#2563eb"
-        }
-      }
     },
     select: {
       id: true,
       name: true,
       email: true,
-      safeBalanceLimit: true
+      safeBalanceLimit: true,
+      sessionVersion: true
     }
   });
+
+  return user;
+}
+
+export async function loginWithGoogle(
+  input: GoogleLoginInput,
+  verifier: GoogleIdTokenVerifier = verifyGoogleIdToken
+): Promise<AuthResponse> {
+  return createAuthResponse(await resolveGoogleUser(input, verifier));
+}
+
+export async function createMobileAuthHandoff(
+  input: GoogleLoginInput,
+  verifier: GoogleIdTokenVerifier = verifyGoogleIdToken
+) {
+  const user = await resolveGoogleUser(input, verifier);
+
+  return {
+    code: await createAuthHandoff(user.id),
+    user: toAuthUser(user)
+  };
+}
+
+export async function exchangeAuthHandoff(code: string): Promise<AuthResponse> {
+  const now = new Date();
+  const codeHash = hashAuthHandoffCode(code);
+  const handoff = await prisma.authHandoff.findUnique({
+    where: { codeHash },
+    select: { id: true, userId: true, expiresAt: true, usedAt: true }
+  });
+
+  if (!handoff || handoff.usedAt || handoff.expiresAt <= now) {
+    throw new HttpError("Kode login aplikasi tidak valid atau sudah kedaluwarsa", 400);
+  }
+
+  const consumed = await prisma.authHandoff.updateMany({
+    where: {
+      id: handoff.id,
+      usedAt: null,
+      expiresAt: { gt: now }
+    },
+    data: { usedAt: now }
+  });
+
+  if (consumed.count !== 1) {
+    throw new HttpError("Kode login aplikasi sudah digunakan", 400);
+  }
+
+  const user = await prisma.user.findUnique({
+    where: { id: handoff.userId },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      safeBalanceLimit: true,
+      sessionVersion: true
+    }
+  });
+
+  if (!user) {
+    throw new HttpError("User tidak ditemukan", 404);
+  }
 
   return createAuthResponse(user);
 }
@@ -335,16 +485,24 @@ export async function requestPasswordReset(
 
   const token = createPasswordResetToken();
   const tokenHash = hashPasswordResetToken(token);
+  const requestedAt = new Date();
 
-  await prisma.user.update({
+  const requested = await prisma.user.updateMany({
     where: {
-      id: user.id
+      id: user.id,
+      OR: [
+        { passwordResetRequestedAt: null },
+        { passwordResetRequestedAt: { lte: new Date(requestedAt.getTime() - PASSWORD_RESET_COOLDOWN_MS) } }
+      ]
     },
     data: {
       resetPasswordToken: tokenHash,
-      resetPasswordExpires: createPasswordResetExpiry()
+      resetPasswordExpires: createPasswordResetExpiry(),
+      passwordResetRequestedAt: requestedAt
     }
   });
+
+  if (requested.count !== 1) return;
 
   writePasswordResetLog("password_reset_email_attempted", {
     userId: user.id
@@ -361,13 +519,15 @@ export async function requestPasswordReset(
       userId: user.id
     });
   } catch (error) {
-    await prisma.user.update({
+    await prisma.user.updateMany({
       where: {
-        id: user.id
+        id: user.id,
+        resetPasswordToken: tokenHash
       },
       data: {
         resetPasswordToken: null,
-        resetPasswordExpires: null
+        resetPasswordExpires: null,
+        passwordResetRequestedAt: null
       }
     });
 
@@ -392,24 +552,29 @@ export async function resetPassword(input: ResetPasswordInput): Promise<void> {
   });
 
   if (!user) {
-    throw new HttpError(
-      "Token reset password tidak valid atau sudah kedaluwarsa",
-      400
-    );
+    throw new HttpError(INVALID_RESET_TOKEN_MESSAGE, 400);
   }
 
   const passwordHash = await bcrypt.hash(input.password, PASSWORD_SALT_ROUNDS);
 
-  await prisma.user.update({
+  const consumed = await prisma.user.updateMany({
     where: {
-      id: user.id
+      id: user.id,
+      resetPasswordToken: tokenHash,
+      resetPasswordExpires: { gt: new Date() }
     },
     data: {
       passwordHash,
       resetPasswordToken: null,
-      resetPasswordExpires: null
+      resetPasswordExpires: null,
+      passwordResetRequestedAt: null,
+      sessionVersion: { increment: 1 }
     }
   });
+
+  if (consumed.count !== 1) {
+    throw new HttpError(INVALID_RESET_TOKEN_MESSAGE, 400);
+  }
 }
 
 export async function getCurrentUser(userId: string): Promise<AuthUser> {
@@ -421,7 +586,8 @@ export async function getCurrentUser(userId: string): Promise<AuthUser> {
       id: true,
       name: true,
       email: true,
-      safeBalanceLimit: true
+      safeBalanceLimit: true,
+      sessionVersion: true
     }
   });
 
@@ -430,4 +596,16 @@ export async function getCurrentUser(userId: string): Promise<AuthUser> {
   }
 
   return toAuthUser(user);
+}
+
+export async function logoutUser(userId: string, sessionId?: string) {
+  if (sessionId) {
+    await prisma.authSession.deleteMany({ where: { id: sessionId, userId } });
+    return;
+  }
+
+  await prisma.user.update({
+    where: { id: userId },
+    data: { sessionVersion: { increment: 1 } }
+  });
 }

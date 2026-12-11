@@ -30,3 +30,7 @@ export const updateUserProfileSchema = z
     (data) => Object.values(data).some((value) => value !== undefined),
     "Minimal satu field harus diisi untuk update"
   );
+
+export const accountDeletionSchema = z.object({
+  confirmation: z.literal("HAPUS AKUN SAYA")
+});

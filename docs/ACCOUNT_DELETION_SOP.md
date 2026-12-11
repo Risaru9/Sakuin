@@ -134,15 +134,16 @@ Rencana teknis detail tersedia di:
 docs/ACCOUNT_DELETION_TECHNICAL_PLAN.md
 ```
 
-Rekomendasi sebelum membuat self-service delete:
+Implementasi backend self-service sekarang tersedia sebagai endpoint terproteksi:
 
 ```txt
-1. Buat endpoint backend internal yang teruji untuk menghapus akun user sendiri.
-2. Tambahkan audit event aman untuk request dan completion.
-3. Pastikan cascade delete sesuai schema.
-4. Tambahkan test di database non-production.
-5. Baru aktifkan self-service deletion jika prosesnya stabil.
+GET    /api/users/account-deletion/preview
+DELETE /api/users/account
 ```
+
+Endpoint DELETE hanya menerima session user sendiri dan wajib memakai
+confirmation literal `HAPUS AKUN SAYA`. Endpoint tetap harus diuji di database
+non-production sebelum dipakai sebagai jalur utama operasional.
 
 ### 5. Konfirmasi Selesai
 

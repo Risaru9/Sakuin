@@ -23,7 +23,9 @@ function escapeHtml(value: string) {
 function buildPasswordResetUrl(token: string) {
   const url = new URL("/reset-password", env.FRONTEND_URL);
 
-  url.searchParams.set("token", token);
+  // Keep the one-time reset token out of server logs, referrers, and browser
+  // query-string history. The page reads the fragment and removes it on load.
+  url.hash = `token=${encodeURIComponent(token)}`;
 
   return url.toString();
 }

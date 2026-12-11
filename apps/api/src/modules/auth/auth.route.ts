@@ -6,19 +6,31 @@ import {
   forgotPasswordSchema,
   googleLoginSchema,
   loginSchema,
+  mobileAuthHandoffSchema,
+  refreshSessionSchema,
   registerSchema,
   resetPasswordSchema
 } from "./auth.schema.js";
 import {
+  exchangeMobileAuthHandoffController,
   forgotPasswordController,
   googleLoginController,
   loginController,
+  logoutController,
   meController,
+  mobileGoogleHandoffController,
+  refreshSessionController,
   registerController,
-  resetPasswordController
+  resetPasswordController,
+  revokeRefreshSessionController
 } from "./auth.controller.js";
 
 export const authRoutes = new Hono<AppEnv>();
+
+authRoutes.use("*", async (c, next) => {
+  c.header("Cache-Control", "no-store");
+  await next();
+});
 
 authRoutes.post(
   "/register",
@@ -38,6 +50,19 @@ authRoutes.post(
   googleLoginController
 );
 
+// Only a short-lived, single-use code may cross the native deep-link bridge.
+authRoutes.post(
+  "/google/mobile-handoff",
+  validateRequest("json", googleLoginSchema),
+  mobileGoogleHandoffController
+);
+
+authRoutes.post(
+  "/mobile-handoff/exchange",
+  validateRequest("json", mobileAuthHandoffSchema),
+  exchangeMobileAuthHandoffController
+);
+
 authRoutes.post(
   "/forgot-password",
   validateRequest("json", forgotPasswordSchema),
@@ -55,3 +80,8 @@ authRoutes.get(
   authMiddleware,
   meController
 );
+
+authRoutes.post("/logout", authMiddleware, logoutController);
+
+authRoutes.post("/refresh", validateRequest("json", refreshSessionSchema), refreshSessionController);
+authRoutes.delete("/refresh", validateRequest("json", refreshSessionSchema), revokeRefreshSessionController);

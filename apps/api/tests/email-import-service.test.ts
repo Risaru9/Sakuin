@@ -132,7 +132,7 @@ describe("email import service", () => {
     expect(imported?.status).toBe("imported");
     expect(imported?.financialProvider).toBe("BCA");
     expect(imported?.amount).toBe("350000");
-    expect(imported?.categoryName).toBe("BCA");
+    expect(imported?.categoryName).toBe("M-Banking BCA");
     await expect(
       prisma.transaction.count({
         where: {

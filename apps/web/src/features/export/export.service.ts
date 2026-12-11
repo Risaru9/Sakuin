@@ -3,7 +3,6 @@ import {
   apiDownload,
   buildUrl
 } from "../../lib/api-client";
-import { getStoredToken } from "../../lib/auth-storage";
 import type { TransactionType } from "../transactions/transaction.types";
 
 export type ExportFormat = "json" | "csv" | "xlsx";
@@ -32,8 +31,7 @@ declare global {
       enqueueDownload: (
         url: string,
         fileName: string,
-        mimeType: string,
-        authToken: string
+        mimeType: string
       ) => string;
     };
   }
@@ -144,20 +142,13 @@ export async function downloadTransactionsExport(
   const fallbackFileName = getDownloadFileName(input);
 
   if (window.AndroidExportBridge) {
-    const token = getStoredToken();
-
-    if (!token) {
-      throw new ApiClientError("Sesi telah berakhir, silakan login kembali", 401);
-    }
-
     let result: AndroidDownloadResult;
     try {
       result = JSON.parse(
         window.AndroidExportBridge.enqueueDownload(
           buildUrl(exportPath),
           fallbackFileName,
-          getExportMimeType(input.format),
-          token
+          getExportMimeType(input.format)
         )
       ) as AndroidDownloadResult;
     } catch {

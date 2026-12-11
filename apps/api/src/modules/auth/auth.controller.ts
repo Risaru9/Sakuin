@@ -15,12 +15,17 @@ import type {
 } from "./auth.types.js";
 import {
   FORGOT_PASSWORD_SUCCESS_MESSAGE,
+  createMobileAuthHandoff,
+  exchangeAuthHandoff,
   getCurrentUser,
   loginUser,
   loginWithGoogle,
+  logoutUser,
+  refreshSession,
   registerUser,
   requestPasswordReset,
-  resetPassword
+  resetPassword,
+  revokeRefreshSession
 } from "./auth.service.js";
 
 export async function registerController(c: Context<AppEnv>) {
@@ -59,6 +64,42 @@ export async function googleLoginController(c: Context<AppEnv>) {
   const result = await loginWithGoogle(input);
 
   return successResponse(c, "Login Google berhasil", result);
+}
+
+export async function mobileGoogleHandoffController(c: Context<AppEnv>) {
+  const input = c.get("validatedJson") as GoogleLoginInput;
+  const result = await createMobileAuthHandoff(input);
+
+  return successResponse(c, "Kode login aplikasi berhasil dibuat", result);
+}
+
+export async function exchangeMobileAuthHandoffController(c: Context<AppEnv>) {
+  const input = c.get("validatedJson") as { code: string };
+  const result = await exchangeAuthHandoff(input.code);
+
+  return successResponse(c, "Login aplikasi berhasil", result);
+}
+
+export async function logoutController(c: Context<AppEnv>) {
+  const userId = c.get("userId");
+
+  if (!userId) {
+    throw new HttpError("User belum terautentikasi", 401);
+  }
+
+  await logoutUser(userId, c.get("sessionId"));
+  return successResponse(c, "Logout berhasil", null);
+}
+
+export async function refreshSessionController(c: Context<AppEnv>) {
+  const { refreshToken } = c.get("validatedJson") as { refreshToken: string };
+  return successResponse(c, "Sesi diperbarui", await refreshSession(refreshToken));
+}
+
+export async function revokeRefreshSessionController(c: Context<AppEnv>) {
+  const { refreshToken } = c.get("validatedJson") as { refreshToken: string };
+  await revokeRefreshSession(refreshToken);
+  return successResponse(c, "Logout berhasil", null);
 }
 
 export async function forgotPasswordController(c: Context<AppEnv>) {

@@ -30,6 +30,10 @@ import type {
 } from "./email-import.types.js";
 
 const AUTO_IMPORT_CONFIDENCE = 0.9;
+const MAX_EXTERNAL_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_GMAIL_BODY_CHARS = 200_000;
+const MAX_GMAIL_MIME_DEPTH = 8;
+const EXTERNAL_REQUEST_TIMEOUT_MS = 12_000;
 const GMAIL_SCOPE = "https://www.googleapis.com/auth/gmail.readonly";
 const GMAIL_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GMAIL_API_BASE_URL = "https://gmail.googleapis.com/gmail/v1/users/me";
@@ -61,6 +65,7 @@ type HttpResponseLike = {
   ok: boolean;
   status: number;
   text: () => Promise<string>;
+  headers?: Headers;
 };
 
 function safeJsonArray(value: Prisma.JsonValue | null | undefined) {
@@ -207,26 +212,41 @@ function verifyOAuthState(state: string) {
 }
 
 async function postForm<T>(url: string, body: Record<string, string>) {
-  const response = (await fetch(url, {
+  const response = (await fetchWithTimeout(url, {
     method: "POST",
     headers: {
       "Content-Type": "application/x-www-form-urlencoded"
     },
     body: new URLSearchParams(body)
-  })) as unknown as HttpResponseLike;
+  }, EXTERNAL_REQUEST_TIMEOUT_MS)) as unknown as HttpResponseLike;
 
   return parseGoogleResponse<T>(response, "OAuth Gmail");
 }
 
 async function gmailFetch<T>(accessToken: string, path: string) {
-  const response = (await fetch(`${GMAIL_API_BASE_URL}${path}`, {
+  const response = (await fetchWithTimeout(`${GMAIL_API_BASE_URL}${path}`, {
     headers: {
       Authorization: `Bearer ${accessToken}`,
       Accept: "application/json"
     }
-  })) as unknown as HttpResponseLike;
+  }, EXTERNAL_REQUEST_TIMEOUT_MS)) as unknown as HttpResponseLike;
 
   return parseGoogleResponse<T>(response, "Gmail API");
+}
+
+async function fetchWithTimeout(
+  input: string,
+  init: RequestInit,
+  timeoutMs: number
+) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    return await fetch(input, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 
 function parseJsonBody(body: string) {
@@ -294,7 +314,16 @@ async function parseGoogleResponse<T>(
   response: HttpResponseLike,
   context: string
 ) {
+  const declaredLength = response.headers?.get("content-length");
+  if (declaredLength && Number(declaredLength) > MAX_EXTERNAL_RESPONSE_BYTES) {
+    throw new HttpError(`${context} mengembalikan response terlalu besar`, 502);
+  }
+
   const body = await response.text();
+
+  if (Buffer.byteLength(body, "utf8") > MAX_EXTERNAL_RESPONSE_BYTES) {
+    throw new HttpError(`${context} mengembalikan response terlalu besar`, 502);
+  }
 
   if (!response.ok) {
     throw new HttpError(
@@ -354,17 +383,29 @@ function decodeGmailBody(data: string | undefined) {
   return Buffer.from(data, "base64url").toString("utf8");
 }
 
-function extractMessageBody(payload: GmailMessageResponse["payload"]): string {
+function extractMessageBody(
+  payload: GmailMessageResponse["payload"],
+  depth = 0
+): string {
   if (!payload) {
     return "";
   }
 
-  const directBody = decodeGmailBody(payload.body?.data);
+  if (depth > MAX_GMAIL_MIME_DEPTH) {
+    return "";
+  }
+
+  const directBody = decodeGmailBody(payload.body?.data).slice(0, MAX_GMAIL_BODY_CHARS);
   const childBodies = (payload.parts ?? [])
-    .map((part) => extractMessageBody(part))
+    .slice(0, 32)
+    .map((part) => extractMessageBody(part, depth + 1))
     .filter(Boolean);
 
-  return [directBody, ...childBodies].filter(Boolean).join("\n").trim();
+  return [directBody, ...childBodies]
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, MAX_GMAIL_BODY_CHARS)
+    .trim();
 }
 
 function getTokenExpiry(expiresIn?: number) {
@@ -883,7 +924,10 @@ async function syncOneGmailConnection(
       receivedAt: message.internalDate
         ? new Date(Number(message.internalDate))
         : undefined,
-      autoImport: true
+      // Gmail sync always creates a review item. Automatic financial writes
+      // require a separate, explicit user opt-in flow that is not enabled by
+      // the cron job.
+      autoImport: false
     });
 
     if (!imported) {
@@ -1015,8 +1059,9 @@ export async function runGmailAutoSync() {
       summary.failed += 1;
       summary.errors.push({
         connectionId: connection.id,
-        emailAddress: connection.emailAddress,
-        message: error instanceof Error ? error.message : "Auto-sync Gmail gagal"
+        message: error instanceof Error
+          ? error.message.replace(connection.emailAddress, "[redacted-email]")
+          : "Auto-sync Gmail gagal"
       });
     }
   }
@@ -1032,12 +1077,27 @@ export async function disconnectGmailConnection(userId: string, connectionId: st
       provider: "gmail"
     },
     select: {
-      id: true
+      id: true,
+      encryptedRefreshToken: true
     }
   });
 
   if (!connection) {
     throw new HttpError("Koneksi Gmail tidak ditemukan", 404);
+  }
+
+  const refreshToken = decryptToken(connection.encryptedRefreshToken);
+  if (refreshToken) {
+    try {
+      await fetchWithTimeout(
+        `${GMAIL_TOKEN_URL.replace("/token", "/revoke")}?${new URLSearchParams({ token: refreshToken })}`,
+        { method: "POST" },
+        EXTERNAL_REQUEST_TIMEOUT_MS
+      );
+    } catch {
+      // Local disconnect still succeeds when Google's revoke endpoint is down;
+      // the encrypted local credentials are removed immediately below.
+    }
   }
 
   const updated = await prisma.emailConnection.update({

@@ -74,8 +74,19 @@ if (!apiVersionConfig.includes(`latestVersionName: "${webVersion.latestVersionNa
 
 const expectedCronSchedules = new Map([
   ["/api/reminders/run", "0 1 * * *"],
-  ["/api/ai/proactive-insight", "0 2 * * 0"]
+  ["/api/ai/proactive-insight", "0 2 * * 0"],
+  ["/api/email-imports/gmail/auto-sync", "0 3 * * *"]
 ]);
+
+const configuredCronPaths = new Set(
+  (apiVercelConfig.crons ?? []).map((cron) => cron.path)
+);
+
+for (const [path, schedule] of expectedCronSchedules) {
+  if (!configuredCronPaths.has(path)) {
+    failures.push(`apps/api/vercel.json: missing protected cron ${path} (${schedule}).`);
+  }
+}
 
 for (const cron of apiVercelConfig.crons ?? []) {
   const expectedSchedule = expectedCronSchedules.get(cron.path);

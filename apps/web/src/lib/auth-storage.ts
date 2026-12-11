@@ -1,8 +1,10 @@
-import type { AuthUser } from "../features/auth/auth.types";
+import type { AuthResponse, AuthUser } from "../features/auth/auth.types";
 
 const AUTH_TOKEN_KEY = "sakuin_auth_token";
+const AUTH_REFRESH_TOKEN_KEY = "sakuin_auth_refresh_token";
 const AUTH_CACHED_USER_KEY = "sakuin_cached_user";
 const PRIVATE_API_CACHE_PREFIX = "api_cache:";
+const OFFLINE_QUEUE_PREFIX = "sakuin_offline_transactions_queue";
 
 export function getStoredToken() {
   return localStorage.getItem(AUTH_TOKEN_KEY);
@@ -12,8 +14,28 @@ export function setStoredToken(token: string) {
   localStorage.setItem(AUTH_TOKEN_KEY, token);
 }
 
+export function getStoredRefreshToken() {
+  return localStorage.getItem(AUTH_REFRESH_TOKEN_KEY);
+}
+
+export function setStoredSession({ token, refreshToken, user }: AuthResponse) {
+  if (getActiveAccountScope() !== user.id) {
+    clearPrivateApiCache();
+  }
+
+  if (refreshToken) {
+    localStorage.setItem(AUTH_REFRESH_TOKEN_KEY, refreshToken);
+  } else {
+    localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
+  }
+  setStoredToken(token);
+  setCachedUser(user);
+  syncTokenToServiceWorker(token);
+}
+
 export function removeStoredToken() {
   localStorage.removeItem(AUTH_TOKEN_KEY);
+  localStorage.removeItem(AUTH_REFRESH_TOKEN_KEY);
   clearPrivateApiCache();
 }
 
@@ -49,6 +71,10 @@ export function clearPrivateApiCache() {
     const key = localStorage.key(index);
 
     if (key?.startsWith(PRIVATE_API_CACHE_PREFIX)) {
+      localStorage.removeItem(key);
+    }
+
+    if (key?.startsWith(OFFLINE_QUEUE_PREFIX)) {
       localStorage.removeItem(key);
     }
   }

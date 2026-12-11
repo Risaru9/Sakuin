@@ -1,10 +1,13 @@
+import type { Transaction } from "@prisma/client";
+import { env } from "../../config/env.js";
 import { prisma } from "../../db/prisma.js";
 import { sendGenericPushNotification } from "../reminders/reminder.service.js";
+import { aiCircuitBreaker } from "./ai.circuit-breaker.js";
 import {
   getAiFinancialContext,
   type AiFinancialContext
 } from "./ai-financial-context.js";
-import { createGeminiTextProvider } from "./ai.provider.js";
+import { createGeminiTextProvider, type AiTextProvider } from "./ai.provider.js";
 
 const WEEKLY_AI_REPLY_MAX_CHARS = 6000;
 
@@ -15,70 +18,78 @@ function normalizeWeeklyAiReply(text: string) {
     .slice(0, WEEKLY_AI_REPLY_MAX_CHARS);
 }
 
+type WeeklyTransaction = Pick<Transaction, "type" | "amount"> & {
+  category: { name: string };
+};
+
+function summarizeWeek(transactions: WeeklyTransaction[]) {
+  let income = 0;
+  let expense = 0;
+  const expenseByCategory = new Map<string, number>();
+
+  for (const transaction of transactions) {
+    const amount = transaction.amount.toNumber();
+    if (transaction.type === "INCOME") {
+      income += amount;
+      continue;
+    }
+
+    expense += amount;
+    const category = transaction.category.name;
+    expenseByCategory.set(category, (expenseByCategory.get(category) ?? 0) + amount);
+  }
+
+  const categories = [...expenseByCategory].sort((a, b) => b[1] - a[1]);
+  return { expense, income, categories };
+}
+
 function buildWeeklyInsightPrompt(
-  userName: string,
-  transactions: any[],
+  summary: ReturnType<typeof summarizeWeek>,
   context: AiFinancialContext
 ) {
-  const expenseSum = transactions
-    .filter((transaction) => transaction.type === "EXPENSE")
-    .reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-
-  const incomeSum = transactions
-    .filter((transaction) => transaction.type === "INCOME")
-    .reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-
-  const categoryExpenses = transactions
-    .filter((transaction) => transaction.type === "EXPENSE")
-    .reduce((acc: Record<string, number>, transaction) => {
-      const categoryName = transaction.category?.name || "Lainnya";
-      acc[categoryName] =
-        (acc[categoryName] || 0) + Number(transaction.amount);
-      return acc;
-    }, {});
-
-  const sortedCategories = Object.entries(categoryExpenses)
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, amount]) => `- ${name}: Rp ${amount.toLocaleString("id-ID")}`)
+  const categorySummary = summary.categories
+    .map(([, amount], index) => `- Kategori ${index + 1}: Rp ${amount.toLocaleString("id-ID")}`)
     .join("\n");
 
   return `
 Halo Gemini,
-Berikan saran keuangan mingguan (Weekly Financial Insight) untuk pengguna bernama ${userName}.
-Berikut adalah rangkuman keuangannya dalam 7 hari terakhir:
-- Total Pengeluaran: Rp ${expenseSum.toLocaleString("id-ID")}
-- Total Pemasukan: Rp ${incomeSum.toLocaleString("id-ID")}
+Berikan saran keuangan mingguan berdasarkan rangkuman tujuh hari terakhir:
+- Total Pengeluaran: Rp ${summary.expense.toLocaleString("id-ID")}
+- Total Pemasukan: Rp ${summary.income.toLocaleString("id-ID")}
 - Pengeluaran per Kategori:
-${sortedCategories || "Tidak ada transaksi pengeluaran."}
+${categorySummary || "Tidak ada transaksi pengeluaran."}
 
 Context Keuangan Saat Ini:
 - Safe Balance Limit: Rp ${Number(context.safeBalanceLimit).toLocaleString("id-ID")}
 - Sisa Safe-to-Spend: Rp ${Number(context.safeToSpend.availableToSpend).toLocaleString("id-ID")}
-- Progress Budget Kategori Bulanan: ${JSON.stringify(context.currentMonth.topExpenseCategories)}
 
 Tugasmu:
 1. Berikan evaluasi singkat (maks 3-4 kalimat) mengenai pengeluaran minggu ini (misalnya jika ada kategori yang terlalu dominan atau jika pengeluaran melebihi pemasukan).
-2. Berikan 2 tips/tindakan hemat yang konkrit, spesifik, dan praktis untuk minggu depan berdasarkan kategori pengeluaran terbesarnya.
+2. Berikan 2 tindakan hemat yang praktis untuk minggu depan. Nama kategori tidak tersedia, jadi rujuk kategori pengeluaran terbesar secara umum.
 3. Gunakan nada bicara yang bersahabat, mendukung (tidak menghakimi), dan profesional dalam Bahasa Indonesia.
 
 Format respons kamu harus berupa string teks markdown yang rapi yang siap ditampilkan ke pengguna.
 `;
 }
 
-export async function generateWeeklyProactiveInsight(): Promise<{
+export async function generateWeeklyProactiveInsight(
+  provider: AiTextProvider = createGeminiTextProvider()
+): Promise<{
   processedUsers: number;
   insightsGenerated: number;
 }> {
   const users = await prisma.user.findMany({
-    include: {
-      pushSubscriptions: true
+    select: {
+      id: true,
+      pushSubscriptions: { select: { id: true }, take: 1 }
     }
   });
 
   let processedUsers = 0;
   let insightsGenerated = 0;
 
-  const oneWeekAgo = new Date();
+  const today = new Date();
+  const oneWeekAgo = new Date(today);
   oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
 
   for (const user of users) {
@@ -88,18 +99,12 @@ export async function generateWeeklyProactiveInsight(): Promise<{
       const weeklyTransactions = await prisma.transaction.findMany({
         where: {
           userId: user.id,
-          date: { gte: oneWeekAgo }
+          date: { gte: oneWeekAgo, lte: today }
         },
-        include: {
-          category: {
-            select: {
-              id: true,
-              name: true,
-              type: true,
-              icon: true,
-              color: true
-            }
-          }
+        select: {
+          amount: true,
+          type: true,
+          category: { select: { name: true } }
         }
       });
 
@@ -108,54 +113,30 @@ export async function generateWeeklyProactiveInsight(): Promise<{
       }
 
       const context = await getAiFinancialContext(user.id);
-      const provider = createGeminiTextProvider();
-      const prompt = buildWeeklyInsightPrompt(
-        user.name,
-        weeklyTransactions,
-        context
-      );
+      const summary = summarizeWeek(weeklyTransactions);
+      const topCategory = summary.categories[0]?.[0] ?? "N/A";
+      const fallback = summary.expense > summary.income
+        ? "Pengeluaran minggu ini melebihi pemasukan. Cek kategori dengan pengeluaran terbesar dan tentukan satu pengeluaran yang bisa dikurangi minggu depan."
+        : "Pengeluaran minggu ini masih dalam batas pemasukan. Cek kategori terbesar sebelum menentukan anggaran minggu depan.";
 
-      const result = await provider.generateText({
-        systemInstruction:
-          "Kamu adalah Asisten Finansial Sakuin yang proaktif dan memberikan saran mingguan yang bersahabat dan praktis.",
-        prompt,
-        model: "gemini-1.5-flash",
-        maxOutputTokens: 2000,
-        temperature: 0.5
-      });
+      const aiReply = await aiCircuitBreaker.execute(async () => {
+        // Kategori bisa berisi nama atau catatan buatan pengguna. Gemini cukup menerima angka agregat.
+        const result = await provider.generateText({
+          systemInstruction:
+            "Kamu adalah Asisten Finansial Sakuin yang memberi saran mingguan yang bersahabat dan praktis.",
+          prompt: buildWeeklyInsightPrompt(summary, context),
+          model: env.GEMINI_MODEL_DEFAULT,
+          maxOutputTokens: 1200,
+          temperature: 0.5
+        });
 
-      const aiReply =
-        normalizeWeeklyAiReply(result.text) ||
-        "Tetap pantau pengeluaranmu minggu depan agar selalu sesuai anggaran ya!";
-
-      const totalExpense = weeklyTransactions
-        .filter((transaction) => transaction.type === "EXPENSE")
-        .reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-
-      const topCategory =
-        weeklyTransactions
-          .filter((transaction) => transaction.type === "EXPENSE")
-          .reduce((acc: { name: string; amount: number }[], transaction) => {
-            const categoryName = transaction.category?.name || "Lainnya";
-            const match = acc.find((item) => item.name === categoryName);
-
-            if (match) {
-              match.amount += Number(transaction.amount);
-            } else {
-              acc.push({
-                name: categoryName,
-                amount: Number(transaction.amount)
-              });
-            }
-
-            return acc;
-          }, [])
-          .sort((a, b) => b.amount - a.amount)[0]?.name || "N/A";
+        return normalizeWeeklyAiReply(result.text) || fallback;
+      }, () => fallback);
 
       const cards = [
         {
           label: "Pengeluaran Minggu Ini",
-          value: `Rp ${totalExpense.toLocaleString("id-ID")}`
+          value: `Rp ${summary.expense.toLocaleString("id-ID")}`
         },
         { label: "Kategori Terbesar", value: topCategory },
         {
@@ -170,12 +151,12 @@ export async function generateWeeklyProactiveInsight(): Promise<{
           role: "assistant",
           content: aiReply,
           intent: "SPENDING_ANALYSIS",
-          cards: cards as any,
+          cards,
           suggestions: [
             "Bagaimana cara menghemat minggu ini?",
             "Lihat pengeluaran bulan ini",
             "Target tabungan saya masih realistis?"
-          ] as any
+          ]
         }
       });
 
@@ -184,7 +165,7 @@ export async function generateWeeklyProactiveInsight(): Promise<{
       if (user.pushSubscriptions.length > 0) {
         await sendGenericPushNotification(user.id, {
           title: "Saran Finansial Mingguan",
-          body: `Halo ${user.name}, saran keuangan barumu sudah siap! Intip tips hemat khusus untukmu minggu ini.`,
+          body: "Saran keuangan minggu ini sudah siap. Buka Sakuin untuk melihat ringkasannya.",
           url: "/asisten",
           tag: "sakuin-weekly-insight"
         });

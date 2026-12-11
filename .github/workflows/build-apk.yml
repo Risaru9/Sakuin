@@ -37,6 +37,9 @@ jobs:
       - name: Typecheck Web App
         run: pnpm --filter @sakuin/web typecheck
 
+      - name: Typecheck API
+        run: pnpm --filter @sakuin/api typecheck
+
       - name: Test Web App
         run: pnpm --filter @sakuin/web test
 
@@ -54,14 +57,14 @@ jobs:
           java-version: '17'
 
       # Signing secrets: ANDROID_KEYSTORE_BASE64, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS,
-      # SIGNING_KEY_PASSWORD (see docs/APK_UPDATE_FLOW.md). Without them the APK is unsigned.
+      # SIGNING_KEY_PASSWORD (see docs/APK_UPDATE_FLOW.md). Release artifacts must be signed.
       - name: Prepare release signing
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "::warning::ANDROID_KEYSTORE_BASE64 is not set; building an unsigned release APK."
-            exit 0
+            echo "ANDROID_KEYSTORE_BASE64 is required for a release APK."
+            exit 1
           fi
           echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/sakuin-release.keystore"
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/sakuin-release.keystore" >> "$GITHUB_ENV"

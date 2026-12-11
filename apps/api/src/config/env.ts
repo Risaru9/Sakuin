@@ -51,7 +51,8 @@ const envSchema = z.object({
   VAPID_PUBLIC_KEY: z.string().optional(),
   VAPID_PRIVATE_KEY: z.string().optional(),
   VAPID_SUBJECT: z.string().optional(),
-  CRON_SECRET: z.string().optional()
+  CRON_SECRET: z.string().optional(),
+  TRUST_PROXY: optionalBooleanStringSchema.default(false)
 });
 
 const parsedEnv = envSchema.safeParse(process.env);
@@ -75,7 +76,7 @@ export const env = {
     parsedData.GEMINI_MODEL_COMPLEX ??
     parsedData.GEMINI_MODEL_DEFAULT ??
     parsedData.GEMINI_MODEL ??
-    "gemini-3.5-flash",
+    "gemini-3.6-flash",
   GEMINI_MODEL_FALLBACK:
     parsedData.GEMINI_MODEL_FALLBACK ??
     parsedData.GEMINI_MODEL_DEFAULT ??

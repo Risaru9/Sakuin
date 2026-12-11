@@ -22,18 +22,18 @@
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
-    "@hono/node-server": "^1.19.14",
+    "@hono/node-server": "^2.1.3",
     "@prisma/client": "^6.19.3",
     "@sakuin/shared": "workspace:*",
     "bcryptjs": "^3.0.3",
     "dotenv": "^16.6.1",
     "exceljs": "^4.4.0",
     "google-auth-library": "^10.6.2",
-    "hono": "^4.12.18",
+    "hono": "^4.13.16",
     "jsonwebtoken": "^9.0.3",
-    "nodemailer": "^8.0.7",
+    "nodemailer": "^10.1.4",
     "web-push": "^3.6.7",
-    "zod": "^3.25.76"
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@types/jsonwebtoken": "^9.0.10",

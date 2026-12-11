@@ -1,5 +1,8 @@
 import type { Context, MiddlewareHandler } from "hono";
+import { createHash } from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { env } from "../config/env.js";
+import { prisma } from "../db/prisma.js";
 import type { AppEnv } from "../types/app.js";
 import { logSecurityEventFromContext } from "../utils/security-event-logger.js";
 
@@ -27,8 +30,10 @@ type CloneableJsonRequest = {
 };
 
 const rateLimitStore = new Map<string, RateLimitRecord>();
+let lastDistributedCleanupAt = 0;
 
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
+const DISTRIBUTED_CLEANUP_INTERVAL_MS = 10 * 60 * 1000;
 
 export const AUTH_LOGIN_RATE_LIMIT_MAX = env.NODE_ENV === "test" ? 8 : 10;
 export const AUTH_REGISTER_RATE_LIMIT_MAX = env.NODE_ENV === "test" ? 100 : 20;
@@ -47,17 +52,23 @@ function cleanupExpiredRecords(now: number) {
 }
 
 function normalizeHeaderValue(value: string | undefined) {
-  return value?.split(",")[0]?.trim() || "";
+  return value?.split(",").map((part) => part.trim()).find(Boolean) || "";
 }
 
 function getClientIp(c: Context<AppEnv>) {
+  // Forwarded headers are user-controlled unless the deployment proxy is
+  // explicitly trusted and configured to overwrite them.
+  if (!env.TRUST_PROXY && env.NODE_ENV !== "test") {
+    return "direct-client";
+  }
+
   const forwardedFor = normalizeHeaderValue(c.req.header("x-forwarded-for"));
   const realIp = normalizeHeaderValue(c.req.header("x-real-ip"));
   const cfConnectingIp = normalizeHeaderValue(
     c.req.header("cf-connecting-ip")
   );
 
-  return cfConnectingIp || forwardedFor || realIp || "unknown-ip";
+  return cfConnectingIp || realIp || forwardedFor || "unknown-ip";
 }
 
 function getRequestPath(c: Context<AppEnv>) {
@@ -127,6 +138,62 @@ function getRetryAfterSeconds(resetAt: number, now: number) {
   return Math.max(1, Math.ceil((resetAt - now) / 1000));
 }
 
+function getDistributedBucketId(key: string) {
+  return createHash("sha256").update(key).digest("hex");
+}
+
+async function consumeDistributedRateLimit({
+  key,
+  now,
+  windowMs
+}: {
+  key: string;
+  now: number;
+  windowMs: number;
+}) {
+  const resetAt = new Date(now + windowMs);
+  const bucketId = getDistributedBucketId(key);
+  const rows = await prisma.$queryRaw<Array<{ count: number; resetAt: Date }>>(
+    Prisma.sql`
+      INSERT INTO "RateLimitBucket" ("id", "count", "resetAt", "updatedAt")
+      VALUES (${bucketId}, 1, ${resetAt}, NOW())
+      ON CONFLICT ("id") DO UPDATE
+      SET
+        "count" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= NOW() THEN 1
+          ELSE "RateLimitBucket"."count" + 1
+        END,
+        "resetAt" = CASE
+          WHEN "RateLimitBucket"."resetAt" <= NOW() THEN EXCLUDED."resetAt"
+          ELSE "RateLimitBucket"."resetAt"
+        END,
+        "updatedAt" = NOW()
+      RETURNING "count", "resetAt"
+    `
+  );
+
+  const row = rows[0];
+  if (!row) {
+    throw new Error("Rate limit bucket tidak dapat dibuat");
+  }
+
+  return {
+    count: Number(row.count),
+    resetAt: row.resetAt.getTime()
+  };
+}
+
+async function cleanupDistributedRateLimitBuckets(now: number) {
+  if (now - lastDistributedCleanupAt < DISTRIBUTED_CLEANUP_INTERVAL_MS) {
+    return;
+  }
+
+  lastDistributedCleanupAt = now;
+  await prisma.rateLimitBucket.deleteMany({
+    where: { resetAt: { lt: new Date(now) } }
+  });
+}
+
 export function resetRateLimitStore() {
   rateLimitStore.clear();
 }
@@ -144,26 +211,33 @@ export function createRateLimitMiddleware(
       : `${getClientIp(c)}:${getRequestPath(c)}`;
 
     const key = `${options.keyPrefix}:${generatedKey}`;
+    const distributed =
+      env.NODE_ENV === "production"
+        ? await (async () => {
+            await cleanupDistributedRateLimitBuckets(now);
+            return consumeDistributedRateLimit({
+              key,
+              now,
+              windowMs: options.windowMs
+            });
+          })()
+        : null;
     const existingRecord = rateLimitStore.get(key);
-
-    const record =
+    const record = distributed ?? (
       existingRecord && existingRecord.resetAt > now
-        ? existingRecord
-        : {
-            count: 0,
-            resetAt: now + options.windowMs
-          };
+        ? { count: existingRecord.count + 1, resetAt: existingRecord.resetAt }
+        : { count: 1, resetAt: now + options.windowMs }
+    );
 
-    const nextCount = record.count + 1;
+    const nextCount = record.count;
     const remaining = options.max - nextCount;
 
     if (nextCount > options.max) {
       const retryAfterSeconds = getRetryAfterSeconds(record.resetAt, now);
 
-      rateLimitStore.set(key, {
-        ...record,
-        count: nextCount
-      });
+      if (!distributed) {
+        rateLimitStore.set(key, record);
+      }
 
       setRateLimitHeaders({
         c,
@@ -197,10 +271,9 @@ export function createRateLimitMiddleware(
       );
     }
 
-    rateLimitStore.set(key, {
-      ...record,
-      count: nextCount
-    });
+    if (!distributed) {
+      rateLimitStore.set(key, record);
+    }
 
     setRateLimitHeaders({
       c,

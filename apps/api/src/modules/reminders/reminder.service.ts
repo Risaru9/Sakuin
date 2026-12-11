@@ -2,7 +2,6 @@ import webpush from "web-push";
 import { prisma } from "../../db/prisma.js";
 import { env } from "../../config/env.js";
 import { HttpError } from "../../utils/http-error.js";
-import { getAiFinancialContext } from "../ai/ai-financial-context.js";
 import type {
   CompleteDailyReviewInput,
   DeletePushSubscriptionInput,
@@ -417,14 +416,6 @@ function shouldSendReminder(input: {
   );
 }
 
-function formatRupiah(value: number) {
-  return new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0
-  }).format(value);
-}
-
 async function buildDynamicNotificationPayload(
   userId: string,
   timezoneOffsetMinutes: number,
@@ -462,28 +453,6 @@ async function buildDynamicNotificationPayload(
     return null;
   }
 
-  const todayExpenseSum = todayTransactions
-    .filter((transaction) => transaction.type === "EXPENSE")
-    .reduce((sum, transaction) => sum + Number(transaction.amount), 0);
-
-  let availableToSpend = 0;
-  try {
-    const finContext = await getAiFinancialContext(userId, now);
-    availableToSpend = finContext.safeToSpend.availableToSpend;
-  } catch (error) {
-    console.error(
-      JSON.stringify({
-        level: "error",
-        event: "reminder.safe_to_spend_fetch_failed",
-        errorName: error instanceof Error ? error.name : "UnknownError",
-        timestamp: new Date().toISOString()
-      })
-    );
-  }
-
-  const formattedExpense = formatRupiah(todayExpenseSum);
-  const formattedSafeToSpend = formatRupiah(availableToSpend);
-
   const countdownCopy =
     due.kind === "COUNTDOWN"
       ? due.hour === 21
@@ -495,11 +464,10 @@ async function buildDynamicNotificationPayload(
 
   return JSON.stringify({
     title: countdownCopy ?? "Review transaksi hari ini",
+    // Lock screens and shared devices must not reveal financial amounts.
     body: countdownCopy
-      ? `${countdownCopy} ${todayExpenseSum > 0 ? `Hari ini kamu belanja ${formattedExpense}.` : `Sisa Safe-to-Spend kamu ${formattedSafeToSpend}.`}`
-      : todayExpenseSum > 0
-        ? `Hari ini kamu belanja ${formattedExpense}, sisa Safe-to-Spend ${formattedSafeToSpend}. Catat transaksi lainnya hari ini?`
-        : `Sisa Safe-to-Spend kamu ${formattedSafeToSpend}. Ada pengeluaran yang belum dicatat hari ini?`,
+      ? `${countdownCopy} Buka Sakuin untuk merapikan catatanmu.`
+      : "Ada pengeluaran yang belum dicatat hari ini? Buka Sakuin untuk review.",
     icon: "/icons/pwa-192.png",
     badge: "/icons/maskable-192.png",
     tag: "sakuin-transaction-reminder",

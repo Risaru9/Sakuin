@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../auth-context";
-import { googleLoginUser } from "../auth.service";
+import { createMobileGoogleHandoff } from "../auth.service";
 import { ApiClientError } from "../../../lib/api-client";
 import { ShieldCheck } from "lucide-react";
 import { Capacitor } from "@capacitor/core";
@@ -53,26 +53,20 @@ export function OAuthCallbackPage() {
       // Chrome Custom Tab dan WebView memiliki storage TERPISAH, sehingga kita
       // harus:
       //   1. Autentikasi ke API di sini (Chrome Custom Tab)
-      //   2. Kirim JWT Sakuin (bukan Google id_token) ke app via deep link
-      //   3. App.tsx menerima deep link → simpan JWT ke WebView localStorage
+      //   2. Kirim kode handoff sekali pakai ke app via deep link
+      //   3. App.tsx menukar kode tersebut melalui HTTPS
       if (state.startsWith("app_auth_") || isCapacitorEnvironment()) {
         try {
-          // Autentikasi ke API Sakuin dan dapatkan JWT
-          const result = await googleLoginUser({ credential: idToken });
+          // Buat kode handoff satu kali. Access token tidak pernah masuk URL.
+          const result = await createMobileGoogleHandoff({ credential: idToken });
 
-          // Encode user data ke base64 agar aman dikirim via URL
-          const userBase64 = btoa(
-            encodeURIComponent(JSON.stringify(result.user))
-          );
-
-          // Buat deep link dengan JWT Sakuin (bukan Google id_token)
           const isAndroid = /android/i.test(navigator.userAgent);
-          let url = `com.sakuin.app://auth?token=${encodeURIComponent(result.token)}&user=${userBase64}`;
+          let url = `com.sakuin.app://auth?code=${encodeURIComponent(result.code)}`;
           
           // Chrome Custom Tab pada Android mungkin memblokir custom scheme, 
           // gunakan format intent:// yang direkomendasikan
           if (isAndroid) {
-            url = `intent://auth?token=${encodeURIComponent(result.token)}&user=${userBase64}#Intent;scheme=com.sakuin.app;package=com.sakuin.app;end`;
+            url = `intent://auth?code=${encodeURIComponent(result.code)}#Intent;scheme=com.sakuin.app;package=com.sakuin.app;end`;
           }
           
           setDeepLinkUrl(url);

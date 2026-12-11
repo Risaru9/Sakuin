@@ -3,8 +3,13 @@ import type { AppEnv } from "../../types/app.js";
 import { successResponse } from "../../utils/api-response.js";
 import { recordAuditEventFromContext } from "../../utils/audit-event-recorder.js";
 import { HttpError } from "../../utils/http-error.js";
-import type { UpdateUserProfileInput } from "./user.types.js";
-import { getUserProfile, updateUserProfile } from "./user.service.js";
+import type { AccountDeletionInput, UpdateUserProfileInput } from "./user.types.js";
+import {
+  deleteUserAccount,
+  getUserProfile,
+  previewAccountDeletion,
+  updateUserProfile
+} from "./user.service.js";
 
 function getAuthenticatedUserId(c: Context<AppEnv>) {
   const userId = c.get("userId");
@@ -48,4 +53,23 @@ export async function updateUserProfileController(c: Context<AppEnv>) {
   });
 
   return successResponse(c, "Profile berhasil diupdate", profile);
+}
+
+export async function accountDeletionPreviewController(c: Context<AppEnv>) {
+  const userId = getAuthenticatedUserId(c);
+  const preview = await previewAccountDeletion(userId);
+
+  return successResponse(c, "Preview penghapusan akun berhasil diambil", preview);
+}
+
+export async function deleteAccountController(c: Context<AppEnv>) {
+  const userId = getAuthenticatedUserId(c);
+  const input = c.get("validatedJson") as AccountDeletionInput;
+
+  if (input.confirmation !== "HAPUS AKUN SAYA") {
+    throw new HttpError("Konfirmasi penghapusan akun tidak valid", 400);
+  }
+
+  await deleteUserAccount(userId);
+  return successResponse(c, "Akun dan data terkait berhasil dihapus", null);
 }

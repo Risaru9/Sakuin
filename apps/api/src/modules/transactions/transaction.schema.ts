@@ -61,6 +61,7 @@ export const createTransactionSchema = z.object({
 });
 
 export const createTransactionsBulkSchema = z.object({
+  requestId: z.string().uuid().optional(),
   transactions: z
     .array(createTransactionSchema)
     .min(1, "Minimal satu transaksi wajib diisi")

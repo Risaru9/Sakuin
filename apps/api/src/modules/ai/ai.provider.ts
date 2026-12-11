@@ -1,5 +1,7 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, type HttpOptions } from "@google/genai";
 import { env } from "../../config/env.js";
+
+const GEMINI_REQUEST_TIMEOUT_MS = 10_000;
 
 type GeminiGenerateContentInput = {
   model: string;
@@ -8,6 +10,7 @@ type GeminiGenerateContentInput = {
     systemInstruction: string;
     maxOutputTokens: number;
     temperature: number;
+    httpOptions: HttpOptions;
   };
 };
 
@@ -145,6 +148,8 @@ export function createGeminiTextProvider(
     async generateText(input) {
       const { systemInstruction, prompt } = validateGenerateTextInput(input);
       const model = resolveModel(input.model ?? options.model);
+      const startedAt = performance.now();
+      let outcome = "error";
 
       try {
         const client =
@@ -160,7 +165,11 @@ export function createGeminiTextProvider(
             ),
             temperature: resolveTemperature(
               input.temperature ?? options.temperature
-            )
+            ),
+            httpOptions: {
+              timeout: GEMINI_REQUEST_TIMEOUT_MS,
+              retryOptions: { attempts: 1 }
+            }
           }
         });
 
@@ -170,6 +179,7 @@ export function createGeminiTextProvider(
           throw new AiProviderResponseError("Gemini tidak mengembalikan teks.");
         }
 
+        outcome = "success";
         return {
           text,
           model
@@ -188,6 +198,15 @@ export function createGeminiTextProvider(
             : "Gemini provider gagal membuat response.";
 
         throw new AiProviderResponseError(message);
+      } finally {
+        console.log(JSON.stringify({
+          level: "info",
+          event: "ai.provider_call",
+          model,
+          outcome,
+          durationMs: Math.round(performance.now() - startedAt),
+          timestamp: new Date().toISOString()
+        }));
       }
     }
   };

@@ -91,6 +91,9 @@ jobs:
       - name: Production safety check
         run: pnpm safety:production
 
+      - name: Production dependency audit
+        run: pnpm audit --prod
+
       - name: Apply database migrations
         run: pnpm --filter @sakuin/api exec prisma migrate deploy
 

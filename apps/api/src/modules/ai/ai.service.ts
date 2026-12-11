@@ -52,7 +52,7 @@ type AiChatServiceOptions = {
 };
 
 function logAiProviderEvent(
-  event: "ai.provider_used" | "ai.provider_fallback",
+  event: "ai.provider_used" | "ai.provider_fallback" | "ai.provider_local_fallback",
   metadata: Record<string, unknown>
 ) {
   console.log(
@@ -169,8 +169,11 @@ async function enhanceFinancialResponseWithAi(input: {
         };
       }
     },
-    async (error) => {
-      console.warn("[AiService] Menggunakan fallback lokal karena kegagalan LLM:", error.message);
+    (error) => {
+      logAiProviderEvent("ai.provider_local_fallback", {
+        intent: input.intent,
+        reason: error instanceof Error ? error.name : "UnknownAiProviderError"
+      });
 
       const warningNotice = "\n\n(Asisten Sakuin sedang istirahat sejenak untuk memproses data. Menampilkan analisis otomatis berbasis aturan lokal. Anda tetap bisa mencatat transaksi secara manual melalui tombol tambah transaksi (+))";
 

@@ -30,6 +30,14 @@ export const googleLoginSchema = z.object({
   credential: z.string().trim().min(1, "Google credential wajib diisi")
 });
 
+export const mobileAuthHandoffSchema = z.object({
+  code: z.string().trim().min(20, "Kode login aplikasi tidak valid").max(200)
+});
+
+export const refreshSessionSchema = z.object({
+  refreshToken: z.string().regex(/^[A-Za-z0-9_-]{43}$/)
+});
+
 export const forgotPasswordSchema = z.object({
   email: z
     .string()

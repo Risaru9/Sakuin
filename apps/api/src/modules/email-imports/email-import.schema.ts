@@ -9,10 +9,14 @@ export const importEmailSchema = z.object({
   emailAddress: optionalStringSchema,
   from: optionalStringSchema,
   subject: optionalStringSchema,
-  body: z.string().trim().min(10, "Isi email minimal 10 karakter"),
+  body: z
+    .string()
+    .trim()
+    .min(10, "Isi email minimal 10 karakter")
+    .max(200_000, "Isi email terlalu besar untuk diproses"),
   messageId: optionalStringSchema,
   receivedAt: z.coerce.date().optional(),
-  autoImport: z.boolean().optional().default(true)
+  autoImport: z.boolean().optional().default(false)
 });
 
 export const importIdParamSchema = z.object({
