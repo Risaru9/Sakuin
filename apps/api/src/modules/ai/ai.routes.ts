@@ -6,9 +6,10 @@ import {
   aiChatController,
   getAiChatHistoryController,
   clearAiChatHistoryController,
-  runProactiveInsightCronController
+  runProactiveInsightCronController,
+  scanReceiptController
 } from "./ai.controller.js";
-import { aiChatSchema } from "./ai.schema.js";
+import { aiChatSchema, aiScanReceiptSchema } from "./ai.schema.js";
 
 export const aiRoutes = new Hono<AppEnv>();
 
@@ -17,6 +18,13 @@ aiRoutes.post(
   authMiddleware,
   validateRequest("json", aiChatSchema),
   aiChatController
+);
+
+aiRoutes.post(
+  "/scan-receipt",
+  authMiddleware,
+  validateRequest("json", aiScanReceiptSchema),
+  scanReceiptController
 );
 
 aiRoutes.get(

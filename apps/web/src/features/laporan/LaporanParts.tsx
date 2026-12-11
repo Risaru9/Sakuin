@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ChevronLeft, ChevronRight, Minus, SlidersHorizontal, TrendingDown, TrendingUp } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ChevronLeft, ChevronRight, Flame, Gauge, Minus, SlidersHorizontal, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import {
   CategoryBadge,
   SakuMascot,
@@ -10,7 +11,7 @@ import {
 } from "../../components/saku";
 import { cn } from "../../lib/cn";
 import { formatPlainAmount } from "../beranda/beranda-data";
-import type { BudgetRow, MonthComparison, ReportKind, ShareSlice } from "./laporan-data";
+import type { BudgetRow, FinancialAwareness, MonthComparison, ReportKind, ShareSlice } from "./laporan-data";
 
 const KIND_OPTIONS: Array<{ value: ReportKind; label: string }> = [
   { value: "EXPENSE", label: "Pengeluaran" },
@@ -326,6 +327,68 @@ export function IncomeVsExpenseCard({ income, expense }: { income: number; expen
           </p>
         </div>
       </div>
+    </StickerCard>
+  );
+}
+
+export function FinancialAwarenessCard({ awareness }: { awareness: FinancialAwareness }) {
+  const mascotMood =
+    awareness.tone === "over" ? "worried" : awareness.tone === "watch" ? "wow" : "happy";
+  const badgeClass =
+    awareness.tone === "good"
+      ? "bg-saku-income-soft text-saku-income"
+      : awareness.tone === "over"
+        ? "bg-saku-over-soft text-saku-over-text"
+        : awareness.tone === "watch"
+          ? "bg-saku-coin-soft text-saku-watch-text"
+          : "bg-saku-bg text-saku-ink";
+
+  return (
+    <StickerCard aria-label="Cermin keuangan" className="mx-1 mt-3 px-4 py-3.5">
+      <div className="flex items-start gap-2.5">
+        <SakuMascot animated mood={mascotMood} size={46} />
+        <div className="min-w-0 flex-1">
+          <span
+            className={cn(
+              "saku-line-hair inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-black",
+              badgeClass
+            )}
+          >
+            <Sparkles aria-hidden="true" className="size-3" />
+            Cermin keuangan
+          </span>
+          <h2 className="mt-1 font-saku-head text-lg leading-tight font-semibold">{awareness.headline}</h2>
+          <p className="mt-0.5 text-xs font-bold text-saku-muted">{awareness.literacyTip}</p>
+        </div>
+      </div>
+
+      {awareness.runwayText || awareness.microSpendText ? (
+        <ul className="mt-3 space-y-1.5 border-t-2 border-dashed border-saku-dash pt-2.5 text-xs font-extrabold text-saku-ink">
+          {awareness.runwayText ? (
+            <li className="flex items-start gap-2">
+              <Gauge aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-saku-accent" strokeWidth={2.4} />
+              <span>{awareness.runwayText}</span>
+            </li>
+          ) : null}
+          {awareness.microSpendText ? (
+            <li className="flex items-start gap-2">
+              <Flame aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-[#d9480f]" strokeWidth={2.4} />
+              <span>{awareness.microSpendText}</span>
+            </li>
+          ) : null}
+        </ul>
+      ) : null}
+
+      {awareness.showAskSaku ? (
+        <div className="mt-3">
+          <Link
+            className="saku-line-thin saku-press inline-flex min-h-9 items-center gap-1.5 rounded-full bg-saku-coin px-3.5 text-xs font-black text-saku-ink shadow-saku-xs focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30"
+            to="/asisten"
+          >
+            Tanya Saku cara hemat
+          </Link>
+        </div>
+      ) : null}
     </StickerCard>
   );
 }

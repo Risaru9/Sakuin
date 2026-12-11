@@ -4,6 +4,8 @@ import { successResponse } from "../../utils/api-response.js";
 import { HttpError } from "../../utils/http-error.js";
 import { env } from "../../config/env.js";
 import type { AiChatRequest } from "./ai.types.js";
+import type { AiScanReceiptRequest } from "./ai.schema.js";
+import { scanReceiptToDrafts } from "./ai-receipt-scan.js";
 import {
   getAiChatResponse,
   getAiChatHistory,
@@ -66,4 +68,19 @@ export async function runProactiveInsightCronController(c: Context<AppEnv>) {
   const result = await generateWeeklyProactiveInsight();
 
   return successResponse(c, "Cron proactive insight asisten berhasil dijalankan", result);
+}
+
+export async function scanReceiptController(c: Context<AppEnv>) {
+  const userId = getAuthenticatedUserId(c);
+  const input = c.get("validatedJson") as AiScanReceiptRequest;
+  const fallbackDate = new Date().toISOString().slice(0, 10);
+
+  const result = await scanReceiptToDrafts({
+    userId,
+    imageBase64: input.imageBase64,
+    mimeType: input.mimeType,
+    defaultDate: input.defaultDate ?? fallbackDate
+  });
+
+  return successResponse(c, "Struk berhasil dibaca", result);
 }

@@ -18,6 +18,17 @@ function normalizeWeeklyAiReply(text: string) {
     .slice(0, WEEKLY_AI_REPLY_MAX_CHARS);
 }
 
+/** Restore real category names after Gemini replies so privacy stays intact while advice feels personal. */
+export function rehydrateWeeklyCategoryNames(
+  text: string,
+  categories: Array<[string, number]>
+) {
+  return categories.reduce((result, [name], index) => {
+    const pattern = new RegExp(`\\bKategori\\s+${index + 1}\\b`, "gi");
+    return result.replace(pattern, name);
+  }, text);
+}
+
 type WeeklyTransaction = Pick<Transaction, "type" | "amount"> & {
   category: { name: string };
 };
@@ -130,7 +141,8 @@ export async function generateWeeklyProactiveInsight(
           temperature: 0.5
         });
 
-        return normalizeWeeklyAiReply(result.text) || fallback;
+        const normalized = normalizeWeeklyAiReply(result.text);
+        return normalized ? rehydrateWeeklyCategoryNames(normalized, summary.categories) : fallback;
       }, () => fallback);
 
       const cards = [

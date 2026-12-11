@@ -39,6 +39,7 @@ import type { Transaction } from "../transactions/transaction.types";
 import { useReferenceData } from "../transactions/use-reference-data";
 import {
   buildBudgets,
+  buildFinancialAwareness,
   buildShares,
   compareWithPreviousMonth,
   previousMonthKey,
@@ -46,6 +47,7 @@ import {
 } from "./laporan-data";
 import {
   BudgetList,
+  FinancialAwarenessCard,
   IncomeVsExpenseCard,
   LaporanHeader,
   ReportEmpty,
@@ -89,12 +91,11 @@ export function LaporanPage() {
     refetchOnWindowFocus: false
   });
 
-  // Only the income tab lists entries; it shares Beranda's month cache.
+  // Shares Beranda's month cache to power income list + micro-spend awareness.
   const listParams = useMemo(() => getMonthListParams(monthKey), [monthKey]);
   const monthQuery = useQuery({
     queryKey: queryKeys.transactions.list(listParams),
     queryFn: () => fetchWholeMonth(listParams),
-    enabled: kind === "INCOME",
     staleTime: 60_000,
     refetchOnWindowFocus: false
   });
@@ -114,12 +115,29 @@ export function LaporanPage() {
   const comparison = summary
     ? compareWithPreviousMonth({ kind, current: total, monthKey, currentMonthKey, trend: summary.monthlyTrend })
     : null;
-  const incomeEntries = useMemo(
+  const monthEntries = useMemo(
     () =>
       buildMonthView({ items: monthQuery.data?.items ?? [], pending, monthKey, todayKey })
-        .groups.flatMap((group) => group.items)
-        .filter((transaction) => transaction.type === "INCOME"),
+        .groups.flatMap((group) => group.items),
     [monthQuery.data, pending, monthKey, todayKey]
+  );
+  const incomeEntries = useMemo(
+    () => monthEntries.filter((transaction) => transaction.type === "INCOME"),
+    [monthEntries]
+  );
+  const awareness = useMemo(
+    () =>
+      summary
+        ? buildFinancialAwareness({
+            items: monthEntries,
+            totalExpense,
+            totalIncome,
+            monthKey,
+            todayKey,
+            budgets
+          })
+        : null,
+    [summary, monthEntries, totalExpense, totalIncome, monthKey, todayKey, budgets]
   );
   const highlightIds = useMemo(() => new Set(snack?.highlightIds ?? []), [snack]);
 
@@ -202,12 +220,15 @@ export function LaporanPage() {
               ) : null}
 
               {kind === "EXPENSE" ? (
-                <BudgetList
-                  budgets={budgets}
-                  label={isCurrentMonth ? "Anggaran bulan ini" : `Anggaran ${MONTH_NAMES[month - 1]}`}
-                  onManage={() => setChoosingCategory(true)}
-                  onSelect={(row) => setLimitCategory(row.category)}
-                />
+                <>
+                  {awareness ? <FinancialAwarenessCard awareness={awareness} /> : null}
+                  <BudgetList
+                    budgets={budgets}
+                    label={isCurrentMonth ? "Anggaran bulan ini" : `Anggaran ${MONTH_NAMES[month - 1]}`}
+                    onManage={() => setChoosingCategory(true)}
+                    onSelect={(row) => setLimitCategory(row.category)}
+                  />
+                </>
               ) : (
                 <>
                   <IncomeVsExpenseCard expense={totalExpense} income={totalIncome} />

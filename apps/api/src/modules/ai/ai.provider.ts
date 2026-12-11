@@ -2,10 +2,15 @@ import { GoogleGenAI, type HttpOptions } from "@google/genai";
 import { env } from "../../config/env.js";
 
 const GEMINI_REQUEST_TIMEOUT_MS = 10_000;
+const GEMINI_IMAGE_TIMEOUT_MS = 15_000;
+
+type GeminiContentPart =
+  | { text: string }
+  | { inlineData: { mimeType: string; data: string } };
 
 type GeminiGenerateContentInput = {
   model: string;
-  contents: string;
+  contents: string | GeminiContentPart[];
   config: {
     systemInstruction: string;
     maxOutputTokens: number;
@@ -34,6 +39,11 @@ export type AiTextProviderInput = {
   temperature?: number;
 };
 
+export type AiImageProviderInput = AiTextProviderInput & {
+  imageBase64: string;
+  mimeType: "image/jpeg" | "image/png" | "image/webp";
+};
+
 export type AiTextProviderOutput = {
   text: string;
   model: string;
@@ -41,6 +51,7 @@ export type AiTextProviderOutput = {
 
 export type AiTextProvider = {
   generateText(input: AiTextProviderInput): Promise<AiTextProviderOutput>;
+  generateFromImage?(input: AiImageProviderInput): Promise<AiTextProviderOutput>;
 };
 
 export type GeminiTextProviderOptions = {
@@ -202,6 +213,69 @@ export function createGeminiTextProvider(
         console.log(JSON.stringify({
           level: "info",
           event: "ai.provider_call",
+          model,
+          outcome,
+          durationMs: Math.round(performance.now() - startedAt),
+          timestamp: new Date().toISOString()
+        }));
+      }
+    },
+
+    async generateFromImage(input) {
+      const { systemInstruction, prompt } = validateGenerateTextInput(input);
+      const model = resolveModel(input.model ?? options.model);
+      const startedAt = performance.now();
+      let outcome = "error";
+
+      try {
+        const client =
+          options.client ?? createDefaultGeminiClient(getGeminiApiKey(options.apiKey));
+
+        const response = await client.models.generateContent({
+          model,
+          contents: [
+            { inlineData: { mimeType: input.mimeType, data: input.imageBase64 } },
+            { text: prompt }
+          ],
+          config: {
+            systemInstruction,
+            maxOutputTokens: resolveMaxOutputTokens(
+              input.maxOutputTokens ?? options.maxOutputTokens
+            ),
+            temperature: resolveTemperature(input.temperature ?? 0.1),
+            httpOptions: {
+              timeout: GEMINI_IMAGE_TIMEOUT_MS,
+              retryOptions: { attempts: 1 }
+            }
+          }
+        });
+
+        const text = await extractResponseText(response);
+
+        if (!text) {
+          throw new AiProviderResponseError("Gemini tidak mengembalikan hasil scan.");
+        }
+
+        outcome = "success";
+        return { text, model };
+      } catch (error) {
+        if (
+          error instanceof AiProviderConfigurationError ||
+          error instanceof AiProviderResponseError
+        ) {
+          throw error;
+        }
+
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Gemini provider gagal membaca gambar.";
+
+        throw new AiProviderResponseError(message);
+      } finally {
+        console.log(JSON.stringify({
+          level: "info",
+          event: "ai.provider_image_call",
           model,
           outcome,
           durationMs: Math.round(performance.now() - startedAt),

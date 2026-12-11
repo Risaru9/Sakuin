@@ -512,6 +512,25 @@ export function installFakeApi() {
       return respond(200, goal);
     }
 
+    if (path === "/api/ai/scan-receipt" && method === "POST") {
+      const payload = (body ?? {}) as { defaultDate?: string };
+      const todayKey = payload.defaultDate ?? new Date().toISOString().slice(0, 10);
+      return respond(200, {
+        items: [
+          {
+            note: "Kopi Kenangan",
+            amount: "24000",
+            type: "EXPENSE",
+            date: todayKey,
+            categoryId: "cat-kopi",
+            categoryName: "Ngopi"
+          }
+        ],
+        composerText: "Kopi Kenangan 24000",
+        date: todayKey
+      });
+    }
+
     return respond(404, null, "Belum tersedia di pratinjau");
   }
 

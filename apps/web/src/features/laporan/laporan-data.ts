@@ -1,5 +1,6 @@
 import type { Category } from "../categories/category.types";
 import type { MonthlyTrendItem, SummaryCategoryItem } from "../summary/summary.types";
+import type { Transaction } from "../transactions/transaction.types";
 import { makeMonthKey, MONTH_NAMES, splitMonthKey } from "../beranda/beranda-data";
 
 export type ReportKind = "EXPENSE" | "INCOME";
@@ -250,4 +251,124 @@ export function buildBudgets(categories: Category[], expenseItems: SummaryCatego
       };
     })
     .sort((first, second) => second.spent / second.limit - first.spent / first.limit);
+}
+
+// ---------- financial awareness (bocor halus + napas saldo + melek finansial) ----------
+
+const MICRO_SPEND_THRESHOLD = 30_000;
+const MICRO_SPEND_MIN_COUNT = 3;
+
+export type AwarenessTone = "good" | "watch" | "over" | "neutral";
+
+export type FinancialAwareness = {
+  tone: AwarenessTone;
+  headline: string;
+  runwayText: string | null;
+  microSpendText: string | null;
+  literacyTip: string;
+  showAskSaku: boolean;
+};
+
+export function buildFinancialAwareness({
+  items,
+  totalExpense,
+  totalIncome,
+  monthKey,
+  todayKey,
+  budgets
+}: {
+  items: Transaction[];
+  totalExpense: number;
+  totalIncome: number;
+  monthKey: string;
+  todayKey: string;
+  budgets: BudgetRow[];
+}): FinancialAwareness | null {
+  if (totalExpense <= 0 && totalIncome <= 0) {
+    return null;
+  }
+
+  const smallExpenses = items.filter(
+    (item) =>
+      item.type === "EXPENSE" &&
+      Number(item.amount) > 0 &&
+      Number(item.amount) <= MICRO_SPEND_THRESHOLD
+  );
+  const microTotal = smallExpenses.reduce((sum, item) => sum + Number(item.amount), 0);
+  const microShare = totalExpense > 0 ? Math.round((microTotal / totalExpense) * 100) : 0;
+  const microSpendText =
+    smallExpenses.length >= MICRO_SPEND_MIN_COUNT && microTotal > 0
+      ? `Bocor halus (≤30rb): ${smallExpenses.length}x · Rp ${amountFormatter.format(microTotal)} (${microShare}%)`
+      : null;
+
+  const isCurrentMonth = monthKey === todayKey.slice(0, 7);
+  const { year, month } = splitMonthKey(monthKey);
+  const daysInMonth = new Date(year, month, 0).getDate();
+  const elapsedDays = isCurrentMonth ? Math.max(1, Number(todayKey.slice(8, 10)) || 1) : daysInMonth;
+  const daysRemaining = isCurrentMonth ? Math.max(0, daysInMonth - elapsedDays) : 0;
+  const dailyAverage = totalExpense > 0 ? Math.round(totalExpense / elapsedDays) : 0;
+  const balance = totalIncome - totalExpense;
+
+  let runwayText: string | null = null;
+  let runwayTone: AwarenessTone = "neutral";
+
+  if (isCurrentMonth && dailyAverage > 0) {
+    if (totalIncome > 0 && balance <= 0) {
+      runwayText = `Rata-rata Rp ${amountFormatter.format(dailyAverage)}/hari · pengeluaran sudah melampaui pemasukan`;
+      runwayTone = "over";
+    } else if (totalIncome > 0 && balance > 0) {
+      const daysCovered = Math.floor(balance / dailyAverage);
+      if (daysCovered >= daysRemaining) {
+        runwayText = `Rata-rata Rp ${amountFormatter.format(dailyAverage)}/hari · napas saldo aman sampai akhir bulan`;
+        runwayTone = "good";
+      } else {
+        runwayText = `Rata-rata Rp ${amountFormatter.format(dailyAverage)}/hari · saldo cukup ~${daysCovered} hari (sisa bulan ${daysRemaining} hari)`;
+        runwayTone = "watch";
+      }
+    } else {
+      runwayText = `Rata-rata pengeluaran Rp ${amountFormatter.format(dailyAverage)}/hari bulan ini`;
+    }
+  }
+
+  const hasOverBudget = budgets.some((row) => row.status === "over");
+  const savingsRate = totalIncome > 0 ? Math.round((balance / totalIncome) * 100) : null;
+
+  let tone: AwarenessTone = runwayTone;
+  let headline = "Pola uangmu bulan ini";
+  let literacyTip = "Catat juga pemasukanmu supaya Saku bisa menghitung rasio tabungan dan napas saldomu.";
+
+  if (savingsRate !== null) {
+    if (savingsRate >= 20 && !hasOverBudget && runwayTone !== "watch") {
+      tone = "good";
+      headline = `Sehat! Tersimpan ${savingsRate}%`;
+      literacyTip = "Sudah di atas patokan sehat 20%. Pertahankan ritme ini untuk target tabungan & dana darurat.";
+    } else if (savingsRate > 0) {
+      tone = hasOverBudget || runwayTone === "watch" ? "watch" : "watch";
+      headline = `Tersimpan ${savingsRate}% bulan ini`;
+      literacyTip = hasOverBudget
+        ? "Ada kategori lewat batas. Tahan 1–2 belanja non-wajib agar rasio sisih tetap aman."
+        : "Patokan sehat minimal menyisihkan 20% pemasukan agar dana darurat cepat terbentuk.";
+    } else {
+      tone = "over";
+      headline = "Pengeluaran melewati pemasukan";
+      literacyTip = "Fokus dulu ke kebutuhan pokok minggu ini supaya arus kas kembali positif.";
+    }
+  } else if (hasOverBudget) {
+    tone = "over";
+    headline = "Ada kategori lewat batas";
+    literacyTip = "Cek kategori paling besar di atas sebelum belanja berikutnya.";
+  } else if (smallExpenses.length >= MICRO_SPEND_MIN_COUNT && microShare >= 25) {
+    tone = "watch";
+    headline = "Waspada bocor halus";
+    literacyTip = `Transaksi kecil menyumbang ${microShare}% pengeluaran. Mengurangi 1–2 jajan seminggu langsung terasa.`;
+  }
+
+  return {
+    tone,
+    headline,
+    runwayText,
+    microSpendText,
+    literacyTip,
+    showAskSaku: tone === "watch" || tone === "over"
+  };
 }

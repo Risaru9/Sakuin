@@ -1,6 +1,6 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeftRight, CalendarDays, ChevronDown, RefreshCw, Settings2 } from "lucide-react";
+import { ArrowLeftRight, CalendarDays, ChevronDown, Loader2, RefreshCw, ScanLine, Settings2 } from "lucide-react";
 import {
   BottomSheet,
   CategoryBadge,
@@ -8,13 +8,16 @@ import {
   SakuSnackHost,
   StickerChip
 } from "../../components/saku";
+import { useToast } from "../../components/toast/ToastProvider";
 import { cn } from "../../lib/cn";
+import { scanReceiptImage } from "../ai/ai.service";
 import { DateChoiceChips } from "../transactions/TransactionFieldPickers";
 import { describeDateKey, formatAmount, formatSignedAmount } from "./composer-logic";
 import { subscribeComposerFocus, takeComposerFocusRequest } from "./composer-bridge";
 import { ComposerDetailSheet } from "./ComposerDetailSheet";
 import { QuickCategorySettingsSheet } from "./QuickCategorySettingsSheet";
 import { getQuickCategoryIds, saveQuickCategoryIds } from "./quick-category-preferences";
+import { prepareReceiptImage } from "./receipt-image";
 import { useQuickComposer } from "./use-quick-composer";
 import type { Category } from "../categories/category.types";
 
@@ -30,11 +33,14 @@ type QuickComposerProps = {
  */
 export function QuickComposer({ className }: QuickComposerProps) {
   const composer = useQuickComposer();
+  const { addToast } = useToast();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [dateSheetOpen, setDateSheetOpen] = useState(false);
   const [quickSettingsOpen, setQuickSettingsOpen] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
   const [savedQuickCategoryIds, setSavedQuickCategoryIds] = useState<string[]>(() => getQuickCategoryIds());
   const inputRef = useRef<HTMLInputElement>(null);
+  const scanInputRef = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const hintId = useId();
   const { guess, changeText } = composer;
@@ -119,9 +125,63 @@ export function QuickComposer({ className }: QuickComposerProps) {
     saveQuickCategoryIds(validIds);
   }
 
+  async function handleReceiptSelected(event: ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+
+    if (!file) {
+      return;
+    }
+
+    setIsScanning(true);
+
+    try {
+      const prepared = await prepareReceiptImage(file);
+      const scanned = await scanReceiptImage({
+        ...prepared,
+        defaultDate: composer.todayKey
+      });
+
+      composer.clearQuickCategory();
+      composer.changeText(scanned.composerText);
+
+      if (scanned.date) {
+        composer.updateOverrides({ dateKey: scanned.date });
+      }
+
+      if (scanned.items.length === 1 && scanned.items[0].categoryId) {
+        composer.updateOverrides({
+          type: scanned.items[0].type,
+          categoryId: scanned.items[0].categoryId
+        });
+      }
+
+      inputRef.current?.focus();
+    } catch (error) {
+      addToast({
+        variant: "error",
+        title: "Struk belum terbaca",
+        description:
+          error instanceof Error ? error.message : "Coba foto ulang dengan cahaya lebih jelas."
+      });
+    } finally {
+      setIsScanning(false);
+    }
+  }
+
   return (
     <div className={cn("flex flex-col gap-2", className)}>
       <SakuSnackHost />
+
+      {isScanning ? (
+        <p
+          className="saku-line-hair inline-flex items-center gap-2 self-start rounded-2xl bg-saku-coin-soft px-3 py-1.5 text-xs font-extrabold text-saku-ink motion-safe:animate-saku-rise"
+          role="status"
+        >
+          <Loader2 aria-hidden="true" className="size-3.5 animate-spin" />
+          Saku lagi baca struk…
+        </p>
+      ) : null}
 
       {composer.hint ? (
         <p
@@ -306,7 +366,30 @@ export function QuickComposer({ className }: QuickComposerProps) {
           >
             Simpan
           </button>
-        ) : null}
+        ) : (
+          <button
+            aria-label="Scan struk atau QRIS"
+            className="saku-line-thin saku-press flex size-[42px] shrink-0 items-center justify-center rounded-full bg-saku-bg text-saku-ink shadow-saku-xs focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-saku-accent/30 disabled:opacity-60"
+            disabled={isScanning}
+            onClick={() => scanInputRef.current?.click()}
+            title="Scan struk atau QRIS"
+            type="button"
+          >
+            {isScanning ? (
+              <Loader2 aria-hidden="true" className="size-[19px] animate-spin" strokeWidth={2.5} />
+            ) : (
+              <ScanLine aria-hidden="true" className="size-[19px]" strokeWidth={2.5} />
+            )}
+          </button>
+        )}
+        <input
+          ref={scanInputRef}
+          accept="image/*"
+          aria-label="Unggah foto struk atau QRIS"
+          className="hidden"
+          onChange={(event) => void handleReceiptSelected(event)}
+          type="file"
+        />
       </form>
 
       {guess ? (

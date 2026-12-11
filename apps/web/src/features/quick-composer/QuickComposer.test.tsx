@@ -7,6 +7,7 @@ import { ToastProvider } from "../../components/toast/ToastProvider";
 import { createCategory } from "../categories/category.service";
 import { markTodayReviewed } from "../reminders/daily-review-completion";
 import { createTransactionsBulk, deleteTransaction } from "../transactions/transaction.service";
+import { scanReceiptImage } from "../ai/ai.service";
 import { getTodayInputValue, toIsoDate } from "../transactions/transaction-date";
 import { requestComposerFocus } from "./composer-bridge";
 import { QuickComposer } from "./QuickComposer";
@@ -42,6 +43,10 @@ vi.mock("../reminders/daily-review-completion", () => ({
 vi.mock("../transactions/transaction.service", () => ({
   createTransactionsBulk: vi.fn(),
   deleteTransaction: vi.fn(() => Promise.resolve({}))
+}));
+
+vi.mock("../ai/ai.service", () => ({
+  scanReceiptImage: vi.fn()
 }));
 
 function savedTransaction(overrides: Record<string, unknown> = {}) {
@@ -336,5 +341,32 @@ describe("QuickComposer", () => {
     const list = within(sheet).getByRole("list", { name: "Rincian transaksi" });
     expect(within(list).getByText("kopi")).toBeInTheDocument();
     expect(within(list).getByText("parkir")).toBeInTheDocument();
+  });
+
+  it("scans a receipt image in 1 tap and populates the composer for review", async () => {
+    vi.mocked(scanReceiptImage).mockResolvedValueOnce({
+      items: [
+        {
+          note: "Kopi Kenangan",
+          amount: "24000",
+          type: "EXPENSE",
+          date: getTodayInputValue(),
+          categoryId: "cat-food",
+          categoryName: "Makanan"
+        }
+      ],
+      composerText: "Kopi Kenangan 24000",
+      date: getTodayInputValue()
+    });
+    const { user } = renderComposer();
+
+    const fileInput = screen.getByLabelText("Unggah foto struk atau QRIS");
+    const file = new File(["fake-receipt-bytes"], "struk.jpg", { type: "image/jpeg" });
+    await user.upload(fileInput, file);
+
+    expect(await screen.findByDisplayValue("Kopi Kenangan 24000")).toBeInTheDocument();
+    const guess = await screen.findByRole("group", { name: "Tebakan Saku" });
+    expect(within(guess).getByText("−24.000")).toBeInTheDocument();
+    expect(within(guess).getByRole("button", { name: /kategori makanan/i })).toBeInTheDocument();
   });
 });

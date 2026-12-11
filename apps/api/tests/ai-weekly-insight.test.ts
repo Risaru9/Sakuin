@@ -87,4 +87,21 @@ describe("Saran mingguan", () => {
       })
     });
   });
+
+  it("mengembalikan nama kategori asli setelah Gemini menjawab tanpa membocorkannya ke prompt", async () => {
+    const generateText = vi.fn<(input: AiTextProviderInput) => Promise<{ text: string; model: string }>>()
+      .mockResolvedValue({
+        text: "Pengeluaran terbesar minggu ini ada di Kategori 1.",
+        model: env.GEMINI_MODEL_DEFAULT
+      });
+
+    await generateWeeklyProactiveInsight({ generateText });
+
+    expect(generateText.mock.calls[0][0].prompt).not.toContain("Kategori Pribadi Uji");
+    expect(mocks.saveInsight).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        content: "Pengeluaran terbesar minggu ini ada di Kategori Pribadi Uji."
+      })
+    });
+  });
 });

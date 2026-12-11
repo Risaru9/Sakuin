@@ -1,7 +1,9 @@
 import type { Category } from "../categories/category.types";
 import type { SummaryCategoryItem } from "../summary/summary.types";
+import type { Transaction } from "../transactions/transaction.types";
 import {
   buildBudgets,
+  buildFinancialAwareness,
   buildShares,
   compareWithPreviousMonth,
   describeBudget,
@@ -133,5 +135,66 @@ describe("budgets", () => {
       ["Tagihan", "ok", 65],
       ["Pendidikan", "ok", 0]
     ]);
+  });
+});
+
+describe("buildFinancialAwareness", () => {
+  const expenseTx = (id: string, amount: number): Transaction => ({
+    id,
+    type: "EXPENSE",
+    amount: String(amount),
+    note: "Jajan",
+    date: "2026-09-10T00:00:00.000Z",
+    categoryId: "makan",
+    category: { id: "makan", name: "Makanan", type: "EXPENSE", icon: "utensils", color: null },
+    createdAt: "2026-09-10T00:00:00.000Z",
+    updatedAt: "2026-09-10T00:00:00.000Z"
+  });
+
+  it("detects micro-spend leaks, burn-rate runway, and healthy savings rate", () => {
+    const result = buildFinancialAwareness({
+      items: [expenseTx("1", 18_000), expenseTx("2", 25_000), expenseTx("3", 12_000), expenseTx("4", 15_000)],
+      totalExpense: 200_000,
+      totalIncome: 1_000_000,
+      monthKey: "2026-09",
+      todayKey: "2026-09-10",
+      budgets: []
+    });
+
+    expect(result).toMatchObject({
+      tone: "good",
+      headline: "Sehat! Tersimpan 80%",
+      microSpendText: "Bocor halus (≤30rb): 4x · Rp 70.000 (35%)",
+      showAskSaku: false
+    });
+    expect(result?.runwayText).toContain("napas saldo aman sampai akhir bulan");
+  });
+
+  it("flags tight runway and shows Tanya Saku CTA when spending runs hot", () => {
+    const result = buildFinancialAwareness({
+      items: [],
+      totalExpense: 900_000,
+      totalIncome: 1_000_000,
+      monthKey: "2026-09",
+      todayKey: "2026-09-10",
+      budgets: []
+    });
+
+    expect(result?.tone).toBe("watch");
+    expect(result?.runwayText).toContain("saldo cukup ~1 hari");
+    expect(result?.showAskSaku).toBe(true);
+  });
+
+  it("returns null for an empty month", () => {
+    expect(
+      buildFinancialAwareness({
+        items: [],
+        totalExpense: 0,
+        totalIncome: 0,
+        monthKey: "2026-09",
+        todayKey: "2026-09-10",
+        budgets: []
+      })
+    ).toBeNull();
   });
 });
